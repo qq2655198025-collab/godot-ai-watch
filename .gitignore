@@ -1,0 +1,26 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+
+# 匯出的遊戲
+/build/
+/export/
+*.exe
+*.pck
+*.apk
+*.aab
+
+# 協作層產生的暫存和證據包
+/ai_evidence/
+*.tmp
+
+# 系統檔
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 金鑰和本機設定
+.env
+*.key
+override.cfg
