@@ -4,6 +4,20 @@ English | [繁體中文](README.zh-TW.md)
 
 An idea for a Godot 4 collaboration layer that helps people make games together with AI. It is not a new engine. It is a set of plugins, autoload scripts and small tools on top of Godot, so that the AI can see the game clearly, every change it makes can be undone, it can check its own work, and the person can quickly see what changed.
 
+## I already use godot-ai. Why would I need this?
+
+Tools like [godot-ai](https://pypi.org/project/godot-ai/1.0.0/) (a Godot MCP server) solve **how the AI operates Godot**: create nodes, edit scripts, run the game, run tests. This project solves a different problem: **how a person can safely let the AI take part** in making their game.
+
+| godot-ai and similar tools | This project adds |
+| --- | --- |
+| The AI can change scenes and scripts | A **save point** (Git commit) before every change, and one-step undo that also reloads the editor |
+| The AI can run your tests | **Checks** after each change, with test files the AI cannot quietly edit to make them pass |
+| The AI can change any value | **Locks**: values you tuned by hand (`@human`) can only be suggested, not overwritten |
+| The AI sees nodes and properties | **Probes** (AIProbe / AIWatch) that turn moving gameplay into an event timeline the AI can read ("frame 312: player stuck on wall") |
+| Context lives in one chat | **Handoff**: a change report and a handoff file, so the next AI or the next chat knows what happened |
+
+It is built **on top of godot-ai, not instead of it**. godot-ai stays the hands; this layer adds save points, checks, locks, probes and handoff around it. If godot-ai already does something, this project uses it instead of rebuilding it.
+
 > **Status: idea and draft stage.** Right now there are only design documents (in Traditional Chinese) and an **untested** GDScript draft. It is not ready to use yet.
 
 ## Goal
