@@ -1,4 +1,4 @@
-# AI Collab Layer (ai-collab-engine)
+# Godot AI Watch
 
 English | [繁體中文](README.zh-TW.md)
 
@@ -76,7 +76,7 @@ Make it easier for everyone to develop games with AI.
 
 1. Open a Godot 4.7 or newer project (standard build, GDScript).
 2. Copy the `addons/ai_collab/` folder from this repository into your project's `addons/` folder.
-3. In Godot, go to Project → Project Settings → Plugins and enable **AI Collab**. It adds the `AIWatch` autoload.
+3. In Godot, go to Project → Project Settings → Plugins and enable **Godot AI Watch**. It adds the `AIWatch` autoload.
 4. Under an object you want to watch (for example the player), add an `AIProbe` node. Give it a short tag such as `#P1`. Turn on `key_object` for important objects.
 5. Run the game. Call `AIWatch.save_evidence("test")` from your code. It writes an evidence file (JSON) to `user://ai_evidence/`. The code is an untested draft and may need fixes before it runs.
 6. **Planned:** a command-line tool that turns evidence and test results into a readable change report, and MCP tools so an AI can query the data.

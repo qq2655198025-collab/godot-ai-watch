@@ -1,4 +1,4 @@
-# AI 協作層（ai-collab-engine）
+# Godot AI Watch
 
 [English](README.md) | 繁體中文
 
@@ -85,7 +85,7 @@
 
 1. 用 Godot 4.7 以上開一個專案（標準版，GDScript）。
 2. 把這個倉庫的 `addons/ai_collab/` 資料夾複製到你專案的 `addons/` 底下。
-3. 在 Godot 的「專案 → 專案設定 → 外掛」啟用 **AI Collab**，它會自動加上 `AIWatch` 自動載入腳本。
+3. 在 Godot 的「專案 → 專案設定 → 外掛」啟用 **Godot AI Watch**，它會自動加上 `AIWatch` 自動載入腳本。
 4. 在要觀察的物件（例如玩家）底下加一個 `AIProbe` 節點，設定短碼（例如 `#P1`），重點物件勾選 `key_object`。
 5. 執行遊戲。在程式裡呼叫 `AIWatch.save_evidence("test")`，會在 `user://ai_evidence/` 寫出一份證據包（JSON）。程式是未測試的草稿，可能需要修改才跑得起來。
 6. **規劃中：** 用命令列工具把證據包和測試結果整理成給人看的變更報告，並透過 MCP 讓 AI 查詢。
