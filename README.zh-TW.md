@@ -74,6 +74,7 @@
 | [docs/premises.md](docs/premises.md) | 已定下的前提 |
 | [docs/decisions.md](docs/decisions.md) | 重要決定和理由 |
 | [docs/roadmap.md](docs/roadmap.md) | v0.1–v0.4 範圍、驗收標準、A/B 對比基準 |
+| [docs/v0.1-plan.md](docs/v0.1-plan.md) | v0.1 施工計畫（外部審查建議，API 是草稿） |
 | [docs/risks-and-pitfalls.md](docs/risks-and-pitfalls.md) | 已查證的坑和對策 |
 | [docs/sources.md](docs/sources.md) | 參考資料 |
 | [docs/good-first-issues.md](docs/good-first-issues.md) | 適合第一次參與的題目 |

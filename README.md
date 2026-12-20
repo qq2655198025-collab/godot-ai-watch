@@ -89,6 +89,7 @@ Make it easier for everyone to develop games with AI.
 | [docs/premises.md](docs/premises.md) | Settled premises |
 | [docs/decisions.md](docs/decisions.md) | Key decisions and reasons |
 | [docs/roadmap.md](docs/roadmap.md) | v0.1–v0.4 scope, acceptance criteria, A/B benchmark |
+| [docs/v0.1-plan.md](docs/v0.1-plan.md) | v0.1 build plan from an external review (draft API, benchmark scene) |
 | [docs/risks-and-pitfalls.md](docs/risks-and-pitfalls.md) | Verified pitfalls and fixes |
 | [docs/sources.md](docs/sources.md) | References (links only) |
 | [docs/good-first-issues.md](docs/good-first-issues.md) | Good first tasks for contributors |
