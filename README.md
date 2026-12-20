@@ -18,6 +18,8 @@ Tools like [godot-ai](https://pypi.org/project/godot-ai/1.0.0/) (a Godot MCP ser
 
 It is built **on top of godot-ai, not instead of it**. godot-ai stays the hands; this layer records and reports around it. If godot-ai already does something, this project uses it instead of rebuilding it.
 
+**The stronger the AI, the more useful this plugin gets.** The plugin records faithfully and lets the AI query the evidence and run experiments; the diagnosis is left to the AI, not hard-coded. See [premises.md](docs/premises.md) (item 10).
+
 ### What it does and does not promise
 
 - It **records** what happened in the game and what files changed. It does not guarantee the AI's change is correct.
