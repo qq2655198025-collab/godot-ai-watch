@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-An idea for a Godot 4 collaboration layer that helps people make games together with AI. It is not a new engine. It is a set of plugins, autoload scripts and small tools on top of Godot, so that the AI can see the game clearly, every change it makes can be undone, it can check its own work, and the person can quickly see what changed.
+An idea for a Godot 4 collaboration layer that helps people make games together with AI. It is not a new engine. It is a set of plugins, autoload scripts and small tools on top of Godot, so that the AI can see what actually happened while the game ran, and the person can see what the AI changed.
 
 ## I already use godot-ai. Why would I need this?
 
@@ -10,13 +10,38 @@ Tools like [godot-ai](https://pypi.org/project/godot-ai/1.0.0/) (a Godot MCP ser
 
 | godot-ai and similar tools | This project adds |
 | --- | --- |
-| The AI can change scenes and scripts | A **save point** (Git commit) before every change, and one-step undo that also reloads the editor |
-| The AI can run your tests | **Checks** after each change, with test files the AI cannot quietly edit to make them pass |
-| The AI can change any value | **Locks**: values you tuned by hand (`@human`) can only be suggested, not overwritten |
-| The AI sees nodes and properties | **Probes** (AIProbe / AIWatch) that turn moving gameplay into an event timeline the AI can read ("frame 312: player stuck on wall") |
-| Context lives in one chat | **Handoff**: a change report and a handoff file, so the next AI or the next chat knows what happened |
+| The AI sees nodes and properties | **Probes** (AIProbe / AIWatch) that turn moving gameplay into an event timeline and an evidence file the AI can read ("frame 312: player stuck on wall") |
+| The AI can change scenes and scripts | A **record** of what changed, and (planned) a Git save point before each change so committed files can be restored |
+| The AI can run your tests | (Planned) checks after each change that **detect** when test files were edited |
+| The AI can change any value | (Planned) **detection** when a value you marked `@human` was changed |
+| Context lives in one chat | (Planned) a change report and handoff file, so the next AI or chat knows what happened |
 
-It is built **on top of godot-ai, not instead of it**. godot-ai stays the hands; this layer adds save points, checks, locks, probes and handoff around it. If godot-ai already does something, this project uses it instead of rebuilding it.
+It is built **on top of godot-ai, not instead of it**. godot-ai stays the hands; this layer records and reports around it. If godot-ai already does something, this project uses it instead of rebuilding it.
+
+### What it does and does not promise
+
+- It **records** what happened in the game and what files changed. It does not guarantee the AI's change is correct.
+- Restoring only covers **files that were committed to Git**. Things outside the project, or work that was never committed, cannot be restored.
+- Locks **detect** that a locked value was changed and flag it. They do not make it impossible for an AI to change it.
+- **Locking a number is not locking the feel.** Feel comes from many values, the code around them, animation and frame rate together. The AI can leave your locked jump height alone and still change how the jump feels. Play it yourself after big changes.
+
+## Example: a bug no error message caught
+
+This happened in a 3D game in development (called "Test game A" in the docs). The player character got squeezed through a wall and fell to -70 m below the map. There was no error and no warning; the game just kept running. A report for it would look like this (the format is a draft, and the frame numbers and tags are illustrative; the fall to -70 m, the empty error log and the 5/5 result are what actually happened):
+
+```text
+Evidence: "squeezed_through_wall"   Test game A
+#P1 Player (key_object)
+  frame 402  squeezed against wall, position jumps to the other side
+  frame 403  ANOMALY: outside the walkable area
+  frame 405  ANOMALY: below map floor, falling
+  frame 470  y = -70 m
+Errors in log: none
+
+After fix: same scenario, 5 runs, 5 passed (player stays inside the walls)
+```
+
+Without a record like this, the only clue is "the player sometimes disappears".
 
 > **Status: idea and draft stage.** Right now there are only design documents (in Traditional Chinese) and an **untested** GDScript draft. It is not ready to use yet.
 
@@ -34,9 +59,10 @@ Make it easier for everyone to develop games with AI.
 ## Main ideas
 
 - **AI input:** give the AI organized descriptions, an event timeline and annotated screenshots, not huge raw dumps.
-- **AI output:** every step has a save point, is checked, can be undone in one step, and reports what it affected.
-- **Free by default:** checks only warn and do not block. Only five things that cannot be fixed by undo are hard limits (see [decisions.md](docs/decisions.md)).
-- **People own taste:** a tuning panel lets a person adjust game feel while playing. Locked values can only be suggested by the AI, not overwritten.
+- **AI output (planned):** record what each step changed, save a Git point before it, and report what it affected.
+- **Free by default:** checks only warn and do not block (see [decisions.md](docs/decisions.md)).
+- **People own taste:** a person tunes game feel by playing. The tools can flag when a locked value changes, but only playing tells you if the feel changed.
+- **One thing at a time:** v0.1 is only the evidence recorder. See [roadmap.md](docs/roadmap.md) for what comes next and how v0.1 will be measured.
 
 ## Environment
 
@@ -62,7 +88,7 @@ Make it easier for everyone to develop games with AI.
 | [docs/design.md](docs/design.md) | Full design document |
 | [docs/premises.md](docs/premises.md) | Settled premises |
 | [docs/decisions.md](docs/decisions.md) | Key decisions and reasons |
-| [docs/roadmap.md](docs/roadmap.md) | Version 1 week by week, version 2 items |
+| [docs/roadmap.md](docs/roadmap.md) | v0.1–v0.4 scope, acceptance criteria, A/B benchmark |
 | [docs/risks-and-pitfalls.md](docs/risks-and-pitfalls.md) | Verified pitfalls and fixes |
 | [docs/sources.md](docs/sources.md) | References (links only) |
 | [docs/good-first-issues.md](docs/good-first-issues.md) | Good first tasks for contributors |
