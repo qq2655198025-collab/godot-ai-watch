@@ -10,7 +10,7 @@ extends Node
 ## - 記憶體裡預先配好的環形緩衝（ai_ring.gd），約 10 秒；位置、速度每格記，狀態欄位重要物件每格、一般物件每秒
 ##   normal_hz 次；只存純值；物件被刪掉資料也還在。
 ## - 每格另外存一個 8 位元組的世界摘要，從開始留到結束（找「從哪一格開始不一樣」）。
-## - 平時不寫檔；規則觸發（report）後再收最多 2 秒才寫證據檔（格式 v0.2，見 build_evidence）；
+## - 平時不寫檔；規則觸發（report）後再收最多 2 秒才寫證據檔（格式 v0.3，見 build_evidence）；
 ##   AI 要求（save_evidence）時立刻寫。
 ## - 正式版（非 debug build）整個停掉。
 ##
@@ -29,7 +29,7 @@ const PRIORITY_LAST := 1 << 30
 const MAX_ENTITIES := 4096             ## entity_table 最多留幾筆
 const MAX_ANOMALIES := 256
 const EVENT_CAP := 128
-const SCHEMA_VERSION := "0.2"
+const SCHEMA_VERSION := "0.3"                 ## 0.3 只加欄位：run.scope、violations.around、tracks 的 first_seen／last_placed
 const DIGEST_ALGO := "md5-64/v1: i64 tick, i64 hash(persistent_id 排序), 依 persistent_id 排序的 (位置 f32x3, 速度 f32x3)；取 MD5 前 8 位元組"
 const MOTION_EVERY := 6                ## 每幾格檢查一次「應該在動卻沒動」
 ## 事件發生時遊戲走到哪一步：這六個，加上 TICK_BEGIN（這一格還沒標任何階段）、FRAME_PROCESS（在畫面更新裡，不在物理 tick 裡）
@@ -79,6 +79,7 @@ var _event_seq := 0
 var _viol_seq := 0
 var _pending: Array = []               ## 等事後收集完才寫的證據 {reason, code, due, trigger}
 var _normal_every := 4
+var _look: Array = []                  ## 這一格取樣之後要看一次周圍的：[探針, 要填的 Dictionary]
 var _engine_tick := -1                 ## 上次取樣時引擎的物理格數（判斷這一格取樣過了沒）
 
 
@@ -224,7 +225,7 @@ func _open_entity(p: AIProbe, c: String) -> void:
 	p.place(ring if s >= 0 else null, s)
 	entity_table.append({"entity": p.entity, "slot": p.slot, "persistent_id": pid, "code": c,
 		"label": AIProbe.kind(p.target()), "important": p.important, "fields": p.column_names(),
-		"enums": p.enum_names, "start_tick": frame, "end_tick": -1, "cleared": false})
+		"enums": p.enum_names, "start_tick": frame, "end_tick": -1, "cleared": false, "first_seen": {}, "last_placed": {}})
 	_by_code[c] = p.entity
 
 
@@ -314,6 +315,7 @@ func reset() -> void:
 	_event_seq = 0
 	_viol_seq = 0
 	_pending.clear()
+	_look.clear()
 	AIProbe.seq = 0
 	digests.resize(0)
 	_engine_tick = -1
@@ -410,6 +412,8 @@ func _physics_process(delta: float) -> void:
 			cb.call(self, delta)
 		else:
 			_extra_rules.erase(rn)
+	if not _look.is_empty():
+		_look_around()
 	if frame % 60 == 0:
 		for p in _probes:
 			if is_instance_valid(p):
@@ -495,6 +499,8 @@ func _sample_all(row: int, delta: float) -> int:
 			r.visuals[c] = p.drawn_at
 			fl |= AIRing.ST_VISUAL
 		if p.important or (f + s) % every == 0 or p.first_sample:
+			if p.first_sample:
+				_look.append([p, entity_table[p.entity - 1].first_seen])
 			p.first_sample = false
 			fl |= AIRing.ST_STATE
 			var k := c * cols
@@ -582,6 +588,73 @@ func _check_motion(p: AIProbe) -> void:
 			"reason": info.reason, "goal": info.goal, "intent_since": info.since})
 
 
+# ---------------------------------------------------------------- 周圍有什麼
+
+## 物件被直接搬到新位置（AIProbe.mark_discontinuity 呼叫）：取樣後看一次周圍，只留最近一次
+func note_placed(p: AIProbe, reason: StringName) -> void:
+	if p.entity > 0:
+		var d := {"reason": String(reason)}
+		entity_table[p.entity - 1].last_placed = d
+		_look.append([p, d])
+
+
+## 只在三種時候看：第一次記錄到、被直接搬動、要寫證據的違規。平常每格不做。只查詢，不改物理。
+func _look_around() -> void:
+	for it: Array in _look:
+		if is_instance_valid(it[0]):
+			(it[1] as Dictionary).merge(around(it[0]), true)
+	_look.clear()
+
+
+## 這一刻物件在哪、六個方向多遠有碰撞體、和重要物件之間隔著什麼。只有事實：
+##   near_m：方向 → [公尺, 碰到誰]；surround_range 內沒碰到是 null。軸是世界座標
+##   inside：看出去的那一點就在誰裡面（沒有就是空字串）
+##   others：最近的幾個重要物件：{"code", "pos", "distance_m", "between"}，between 是中間第一個碰撞體，沒有就是空字串
+func around(p: AIProbe) -> Dictionary:
+	var t := p.node3d
+	if t == null or not t.is_inside_tree():
+		return {}
+	var out := {"f": frame, "pos": _vec(t.global_position), "inside": "", "near_m": {}, "others": []}
+	var q := PhysicsRayQueryParameters3D.new()
+	q.collision_mask = config.surround_mask
+	q.hit_from_inside = true
+	var skip: Array[RID] = []
+	for o in _probes:
+		if o.node3d is CollisionObject3D:
+			skip.append((o.node3d as CollisionObject3D).get_rid())
+	q.exclude = skip
+	var space := t.get_world_3d().direct_space_state
+	var up := Vector3.UP * config.surround_height
+	q.from = t.global_position + up
+	for d: Array in [["+x", Vector3.RIGHT], ["-x", Vector3.LEFT], ["+z", Vector3.BACK], ["-z", Vector3.FORWARD], ["up", Vector3.UP], ["down", Vector3.DOWN]]:
+		q.to = q.from + d[1] * (config.surround_range + config.surround_height)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			out.near_m[d[0]] = null
+			continue
+		if (hit.normal as Vector3) == Vector3.ZERO:      # 起點就在裡面
+			out.inside = AIProbe.stable_id(hit.collider)
+		var m := q.from.distance_to(hit.position)
+		if d[0] == "down":                               # 上、下從物件原點算
+			m -= config.surround_height
+		elif d[0] == "up":
+			m += config.surround_height
+		out.near_m[d[0]] = [snappedf(m, 0.01), AIProbe.stable_id(hit.collider)]
+	var others: Array = []
+	for o in _probes:
+		if o != p and o.important and o.node3d and o.node3d.is_inside_tree() and o.node3d.get_world_3d() == t.get_world_3d():
+			others.append(o)
+	others.sort_custom(func(a: AIProbe, b: AIProbe) -> bool:
+		return a.node3d.global_position.distance_squared_to(t.global_position) < b.node3d.global_position.distance_squared_to(t.global_position))
+	for o: AIProbe in others.slice(0, 3):
+		var at := o.node3d.global_position
+		q.to = at + up
+		var hit := space.intersect_ray(q)
+		out.others.append({"code": o.code, "pos": _vec(at), "distance_m": snappedf(at.distance_to(t.global_position), 0.01),
+			"between": "" if hit.is_empty() else AIProbe.stable_id(hit.collider)})
+	return out
+
+
 # ---------------------------------------------------------------- 事件與異常
 
 ## 這一刻的時間戳。遊戲邏輯比 AIWatch 先跑，所以取樣前發生的事件算在「正要取樣的這一格」，
@@ -641,7 +714,7 @@ func report(code: String, rule: StringName, msg: String, data := {}) -> Dictiona
 		"id": "v%d" % _viol_seq, "code": code, "rule": String(rule),
 		"severity": pd.get("severity", config.severities.get(String(rule), "WARNING")),
 		"msg": "第 %d 格 %s %s" % [stamp.f, code, msg], "data": pd,
-		"expected": pd.get("expected", ""), "actual": actual, "event_ids": refs, "evidence": "",
+		"expected": pd.get("expected", ""), "actual": actual, "event_ids": refs, "evidence": "", "around": {},
 	})
 	if anomalies.size() < MAX_ANOMALIES:
 		anomalies.append(e)
@@ -652,6 +725,9 @@ func report(code: String, rule: StringName, msg: String, data := {}) -> Dictiona
 	var key := "%s|%s" % [rule, code]
 	if game_time >= float(_cooldown.get(key, -1.0)) and evidence_written.size() + _pending.size() < config.max_evidence_per_run:
 		_cooldown[key] = game_time + config.evidence_cooldown
+		var who := probe(code)
+		if who:
+			_look.append([who, e.around])
 		_pending.append({"reason": String(rule), "code": code, "due": game_time + config.post_capture_seconds, "trigger": e})
 	return e
 
@@ -834,6 +910,7 @@ func _query(r: AIRing, code: String, seconds: float) -> Dictionary:
 	st.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.sample_sequence < b.sample_sequence)
 	return {
 		"code": code, "persistent_id": ent.persistent_id, "entity": ent.entity, "label": ent.label, "ended_frame": ent.end_tick,
+		"first_seen": ent.first_seen, "last_placed": ent.last_placed,   # 第一次記錄到、最近一次被直接搬動時的周圍（不受緩衝長度限制）
 		"phase": "GAMEPLAY_TICK_END", "position_source": "simulation",   # pos 每一筆都是這個階段的模擬位置
 		"frames": fr, "physics_tick": fr, "render_frame": rf, "sample_sequence": sq, "pos": ps, "vel": vs,
 		"visual_pos": vis,                         # 這一格之前最後一次畫出來的位置；null＝沒有新的畫面或不是重要物件
@@ -870,7 +947,7 @@ func save_evidence(reason: String, focus_code := "") -> String:
 	return _write_evidence(reason, focus_code, {})
 
 
-## 證據格式 v0.2：
+## 證據格式 v0.3：
 ##   schema_version、run、observations、events、violations 是原始證據，寫入後不再改；
 ##   hypotheses、resolution、verification 留空，給 AI 之後用 tools/evidence.py 填（它會檢查原始區沒被動過）。
 func build_evidence(reason: String, focus_code: String, trigger: Dictionary, focus_only := false) -> Dictionary:
@@ -879,10 +956,12 @@ func build_evidence(reason: String, focus_code: String, trigger: Dictionary, foc
 	var center := Vector3.INF
 	var fz := ring.freeze()
 	var fe := _entity_of(focus_code)
-	if not fe.is_empty():
-		var fc := fz.cells_of(fe.entity, fe.slot, 0, frame)
-		if not fc.is_empty():
-			center = fz.positions[fc[-1]]
+	var trig_f := int(trigger.get("f", frame))
+	if not fe.is_empty():                              # 用出事那一刻的位置找附近的人：寫檔時它可能已經掉遠了
+		var fc := _cell_near(fz, fe, trig_f)
+		if fc >= 0:
+			center = fz.positions[fc]
+	var back := config.evidence_other_seconds + maxf(game_time - float(trigger.get("t", game_time)), 0.0)
 	for c: String in _by_code:
 		if c == focus_code or focus_code == "":
 			tracks[c] = _track_doc(fz, c, 0.0, c == focus_code)
@@ -890,10 +969,10 @@ func build_evidence(reason: String, focus_code: String, trigger: Dictionary, foc
 		if focus_only:
 			continue
 		var en := _entity_of(c)
-		var cells := fz.cells_of(en.entity, en.slot, 0, frame)
-		if cells.is_empty() or center != Vector3.INF and fz.positions[cells[-1]].distance_to(center) > config.evidence_radius:
+		var cell := _cell_near(fz, en, trig_f)
+		if cell < 0 or not en.important and center != Vector3.INF and fz.positions[cell].distance_to(center) > config.evidence_radius:
 			continue
-		tracks[c] = _track_doc(fz, c, config.evidence_other_seconds, false)
+		tracks[c] = _track_doc(fz, c, back, false)
 	var events: Array = []
 	for e in recent_events(0.0):
 		if e.has("event"):
@@ -918,6 +997,15 @@ func build_evidence(reason: String, focus_code: String, trigger: Dictionary, foc
 		"resolution": null,
 		"verification": [],
 	}
+
+
+## 某物件在那一格（或之前最近、都沒有就之後最早）的 cell；緩衝裡沒有就 -1
+func _cell_near(r: AIRing, ent: Dictionary, tick: int) -> int:
+	var cells := r.cells_of(ent.entity, ent.slot, 0, tick)
+	if not cells.is_empty():
+		return cells[-1]
+	cells = r.cells_of(ent.entity, ent.slot, tick, frame)
+	return cells[0] if not cells.is_empty() else -1
 
 
 func persistent_id(p: AIProbe) -> String:
@@ -1003,7 +1091,7 @@ func build_run(trigger: Dictionary, reason: String, focus_code: String) -> Dicti
 		"seed": replay.seed_v if replay and replay.seed_v >= 0 else null,
 		"physics_hz": Engine.physics_ticks_per_second, "fixed_fps": OS.get_cmdline_args().has("--fixed-fps"),
 		"state": "captured" if not trigger.is_empty() else "manual",
-		"trigger": trig, "frame": frame, "game_time": game_time,
+		"trigger": trig, "frame": frame, "game_time": game_time, "scope": _scope(trigger),
 		"buffer_frames": _cap, "normal_every": _normal_every,
 		"created": Time.get_datetime_string_from_system(),
 		"project": ProjectSettings.get_setting("application/config/name", ""),
@@ -1012,6 +1100,19 @@ func build_run(trigger: Dictionary, reason: String, focus_code: String) -> Dicti
 		"order_warnings": Array(order_warnings),
 		"slots_exhausted": slots_exhausted, "identity_conflicts": Array(identity_conflicts),
 	}
+
+
+## 這份紀錄涵蓋多少：一次執行、同一條規則在這次執行裡還在哪些地方出現過
+func _scope(trigger: Dictionary) -> Dictionary:
+	var same: Array = []
+	var total := 0
+	for v in anomalies:
+		if not trigger.is_empty() and v.rule == trigger.rule:
+			total += 1
+			if same.size() < 8:
+				same.append({"id": v.id, "code": v.code, "f": v.f, "pos": _jsonable(v.around.get("pos"))})
+	return {"runs": 1, "same_rule_total": total, "same_rule_first": same,
+		"not_covered": "只有這一次執行、這些位置。其他位置、方向、種子沒有記錄，不知道會不會發生"}
 
 
 ## 開始時的世界（規則腳本有 initial_state() 就用它的；封存包用）

@@ -22,8 +22,13 @@ extends Resource
 @export var evidence_cooldown := 10.0
 ## 證據檔裡，出事物件以外的物件：只收這個半徑（公尺）內的……
 @export var evidence_radius := 15.0
-## ……而且只收最近幾秒（遊戲時間）
+## ……而且只收違規之前這幾秒到寫檔為止（遊戲時間）。重要物件不管多遠都收
 @export var evidence_other_seconds := 2.0
+## 記錄「周圍有什麼」時，往每個方向看多遠（公尺）；從物件原點往上 surround_height 的地方看出去
+@export var surround_range := 5.0
+@export var surround_height := 0.5
+## 看哪些碰撞層；被觀測的物件自己一律不算
+@export_flags_3d_physics var surround_mask := 0xFFFFFFFF
 ## 一次執行最多寫幾份證據
 @export var max_evidence_per_run := 20
 ## 遊戲專屬的規則腳本（RefCounted，可有 setup/tick/reset/context 四個函式）

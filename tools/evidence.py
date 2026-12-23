@@ -4,7 +4,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""證據檔（格式 v0.2）的工具。
+"""證據檔（格式 v0.2、v0.3）的工具。
 
   python tools/evidence.py summary 證據.json          # 文字摘要（約 1,200 tokens），也寫成 證據.summary.md
   python tools/evidence.py state 證據.json "#P1" 2930  # 某物件某一格的狀態（JSON）
@@ -25,12 +25,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
 RAW = ("schema_version", "run", "observations", "events", "violations")
 STATUSES = ("proposed", "supported", "rejected", "confirmed")
 BEFORE, AFTER, STEP = 2.0, 1.0, 0.25          # 摘要：第一個異常前 2 秒、後 1 秒，每 0.25 秒一行
+NEAR = 15.0                                    # 摘要裡「和誰的距離」只列這麼近的；都更遠就列最近的一個
+VIO_CHARS = 700                                # 違規清單超過這麼長就改用每條規則一行
 MAX_CHARS = 2400                               # 約 1,200 tokens（中文約 2 字 1 token）
 
 
@@ -110,6 +113,48 @@ def _round(v):
     return v
 
 
+def _name(x: str) -> str:
+    """沒取名的節點是「類別@(x, y, z)」：摘要只留座標"""
+    return re.sub(r"^\w+@\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)$", lambda m: "@(%.1f,%.1f,%.1f)" % tuple(map(float, m.groups())), x)
+
+
+def _around(a: dict) -> list[str]:
+    """周圍的事實：位置、六個方向的距離、和附近重要物件之間隔著什麼"""
+    if not a or not a.get("pos"):
+        return []
+    near = a.get("near_m", {})
+    hit = "，".join("%s %.2f %s" % (k, v[0], _name(v[1])) for k, v in near.items() if v)
+    none = "、".join(k for k, v in near.items() if v is None)
+    out = ["  第 %s 格 %s%s" % (a.get("f"), _v(a["pos"]), "，在 %s 裡面" % _name(a["inside"]) if a.get("inside") else ""),
+           "  碰撞體（方向、公尺、哪一個）：" + (hit or "無") + ("；沒碰到：" + none if none else "")]
+    others = a.get("others", [])
+    for o in [o for o in others if o["distance_m"] <= NEAR] or others[:1]:
+        out.append("  和 %s 距離 %.2f 公尺，中間%s" % (o["code"], o["distance_m"], "隔著 " + _name(o["between"]) if o["between"] else "沒有東西"))
+    return out
+
+
+def _violation_lines(vio: list) -> list[str]:
+    """同一條規則、同樣的預期和實際值合併成一行；太長就每條規則一行、列出每個短碼（事件不能因為長度被截掉）"""
+    groups: dict[tuple, list] = {}
+    for v in vio:
+        groups.setdefault((v.get("rule"), str(v.get("expected")), json.dumps(v.get("actual"), ensure_ascii=False, sort_keys=True)), []).append(v)
+    out = []
+    for (rule, exp, act), vs in groups.items():
+        who = "、".join(sorted({"%s" % x.get("code") for x in vs}))
+        ids = vs[0]["id"] if len(vs) == 1 else "%s…%s（%d 筆）" % (vs[0]["id"], vs[-1]["id"], len(vs))
+        out.append("- %s %s %s 第 %s 格：預期 %s，實際 %s" % (ids, rule, who, vs[0].get("f"), exp or "-", act[:160]))
+    if len("\n".join(out)) <= VIO_CHARS:
+        return out
+    out = []
+    by: dict[str, dict[str, list]] = {}
+    for v in vio:
+        by.setdefault(str(v.get("rule")), {}).setdefault(str(v.get("code")), []).append(v.get("f"))
+    for rule, who in by.items():
+        out.append("- %s（%d 筆，短碼@第一次的格數）：%s" % (rule, sum(map(len, who.values())), "、".join(
+            "%s@%s%s" % (c, fs[0], "×%d" % len(fs) if len(fs) > 1 else "") for c, fs in who.items())))
+    return out
+
+
 def summary(doc: dict) -> str:
     doc = _round({k: v for k, v in doc.items()})
     run = doc.get("run", {})
@@ -123,51 +168,60 @@ def summary(doc: dict) -> str:
                run.get("scenario") or "-", run.get("seed"), run.get("physics_hz"), run.get("state"),
                run.get("frame"), float(run.get("game_time", 0.0)))]
     if run.get("order_warnings"):
-        out.append("取樣順序警告：" + "；".join(run["order_warnings"]))
+        out.append(("取樣順序警告：" + "；".join(run["order_warnings"]))[:200])
     ctx = doc.get("observations", {}).get("context", {})
     if ctx:
-        out.append("當時：" + "，".join("%s=%s" % (k, ctx[k]) for k in list(ctx)[:8]))
-    out.append("")
-    out.append("## 違規（共 %d）" % len(vio))
-    groups: dict[tuple, list] = {}
-    for v in vio:   # 同一條規則、同樣的預期和實際值合併成一行
-        key = (v.get("rule"), str(v.get("expected")), json.dumps(v.get("actual"), ensure_ascii=False, sort_keys=True))
-        groups.setdefault(key, []).append(v)
-    for (rule, exp, act), vs in groups.items():
-        who = "、".join(sorted({"%s" % x.get("code") for x in vs}))
-        ids = vs[0]["id"] if len(vs) == 1 else "%s…%s（%d 筆）" % (vs[0]["id"], vs[-1]["id"], len(vs))
-        out.append("- %s %s %s 第 %s 格：預期 %s，實際 %s" % (ids, rule, who, vs[0].get("f"), exp or "-", act[:160]))
+        out.append(("當時：" + "，".join("%s=%s" % (k, ctx[k]) for k in list(ctx)[:8]))[:200])
+    scope = run.get("scope")
+    if scope:
+        out.append("範圍：1 次執行；%s 在這次執行共 %d 筆。%s。" % (trig.get("rule") or "違規", scope["same_rule_total"], scope["not_covered"]))
+    out += ["", "## 違規（共 %d）" % len(vio)] + _violation_lines(vio)
     tracks = doc.get("observations", {}).get("tracks", {})
     tr = tracks.get(focus)
+    hit = next((v for v in vio if v.get("id") == trig.get("violation")), first) or {}
+    placed = (tr or {}).get("last_placed") or {}
+    if placed.get("pos") == ((tr or {}).get("first_seen") or {}).get("pos"):   # 沒換地方：不重複印
+        placed = {}
+    for title, a in (("%s 第一次被記錄到" % focus, (tr or {}).get("first_seen")),
+                     ("%s 最近一次被直接搬動（%s）" % (focus, placed.get("reason")), placed),
+                     ("%s 違規那一刻" % focus, hit.get("around"))):
+        ls = _around(a or {})
+        if ls:
+            out += ["", "## " + title] + ls
+    body = []
     if tr:
-        out.append("")
-        out.append("## %s（%s）%.1f 秒前到 %.1f 秒後" % (focus, tr.get("label", ""), BEFORE, AFTER))
-        times = _times(tr)
-        nxt = t0 - BEFORE
-        for k, t in enumerate(times):
+        body += ["", "## %s（%s）%.1f 秒前到 %.1f 秒後" % (focus, tr.get("label", ""), BEFORE, AFTER)]
+        nxt, prev, still = t0 - BEFORE, None, 0
+        for k, t in enumerate(_times(tr)):
             if t < t0 - BEFORE or t > t0 + AFTER or t + 1e-6 < nxt:
                 continue
             nxt = t + STEP
-            out.append("  %.2f  格 %s  位置 %s  速度 %s%s" % (t, tr["frames"][k], _v(tr["pos"][k]), _v(tr["vel"][k]),
-                                                       "  ←" if abs(t - t0) < STEP / 2 else ""))
+            row = (_v(tr["pos"][k]), _v(tr["vel"][k]))
+            at = abs(t - t0) < STEP / 2
+            if row == prev and not at:             # 沒變就不重複印
+                still += 1
+                continue
+            if still:
+                body.append("  （之後 %d 次取樣沒變）" % still)
+            prev, still = row, 0
+            body.append("  %.2f  格 %s  位置 %s  速度 %s%s" % (t, tr["frames"][k], *row, "  ←" if at else ""))
+        if still:
+            body.append("  （之後 %d 次取樣沒變）" % still)
         st = [s for s in tr.get("states", []) if t0 - BEFORE <= float(s.get("t", 0)) <= t0 + AFTER]
         if st:
-            out.append("狀態變化：")
+            body.append("狀態變化：")
             prev = None
             for s in st:
                 d = {k: v for k, v in s.items() if k not in ("f", "t")}
                 if d != prev:
                     diff = d if prev is None else {k: v for k, v in d.items() if prev.get(k) != v}
-                    out.append("  %.2f  %s" % (float(s["t"]), json.dumps(diff, ensure_ascii=False)[:140]))
+                    body.append("  %.2f  %s" % (float(s["t"]), json.dumps(diff, ensure_ascii=False)[:140]))
                 prev = d
     ev = [(float(e.get("t", 0)), "%s %s %s" % (e.get("code"), e.get("event"), json.dumps(e.get("data", {}), ensure_ascii=False)[:80]))
           for e in doc.get("events", []) if t0 - BEFORE <= float(e.get("t", 0)) <= t0 + AFTER]
     if ev:
-        out.append("")
-        out.append("## 事件（前後）")
-        out += _merge(ev)
-    out.append("")
-    out.append("## 最終狀態")
+        body += ["", "## 事件（前後）"] + _merge(ev)
+    body += ["", "## 最終狀態"]
     order = [focus] + [c for c in tracks if c != focus][:5]
     for code in order:
         t = tracks.get(code, {})
@@ -175,16 +229,14 @@ def summary(doc: dict) -> str:
             continue
         last = t["states"][-1] if t.get("states") else {}
         d = {k: v for k, v in last.items() if k not in ("f", "t")}
-        out.append("- %s 格 %s 位置 %s %s" % (code, t["frames"][-1], _v(t["pos"][-1]), json.dumps(d, ensure_ascii=False)[:120]))
+        body.append("- %s 格 %s 位置 %s %s" % (code, t["frames"][-1], _v(t["pos"][-1]), json.dumps(d, ensure_ascii=False)[:120]))
     if len(tracks) > len(order):
-        out.append("- 另有 %d 個物件，看 JSON" % (len(tracks) - len(order)))
+        body.append("- 另有 %d 個物件，看 JSON" % (len(tracks) - len(order)))
     for sec in ("hypotheses", "resolution", "verification"):
         if doc.get(sec):
-            out.append("")
-            out.append("## %s" % sec)
-            out.append(json.dumps(doc[sec], ensure_ascii=False)[:400])
-    text = "\n".join(out)
-    if len(text) > MAX_CHARS:
+            body += ["", "## %s" % sec, json.dumps(doc[sec], ensure_ascii=False)[:400]]
+    text = "\n".join(out + body)
+    if len(text) > MAX_CHARS:                      # 違規、範圍、周圍排在前面，截掉的是軌跡細節
         text = text[:MAX_CHARS] + "\n…（截斷，完整內容看 JSON）"
     return text
 

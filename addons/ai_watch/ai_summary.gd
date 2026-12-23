@@ -37,7 +37,8 @@ static func build(id: String, v: Dictionary, info: Dictionary, ev: Dictionary, e
 	var at := _row(rows, hit)
 	d["failure"] = {"rule": info.rule, "severity": info.severity, "code": info.code, "persistent_id": info.persistent_id,
 		"kind": ent.get("label"), "tick": hit, "time_s": _r(v.get("t")), "expected": str(v.get("expected", "")), "actual": _short(v.get("actual")),
-		"position_m": _rv(at.get("sim")), "velocity_mps": _rv(at.get("vel")), "state": _short(_state_before(rows, hit))}
+		"position_m": _rv(at.get("sim")), "velocity_mps": _rv(at.get("vel")), "state": _short(_state_before(rows, hit)),
+		"around": _around(v.get("around")), "first_seen": _around(ent.get("first_seen"))}
 	d["reproduction"] = {"status": "unknown", "runs": null, "reproduced": null, "results": "derived/verification_*.json",
 		"command": "godot --headless --fixed-fps 60 --path . -- inject=<封存包資料夾> seed=%s（遊戲要接上 mark_start 和 AIReplay.make_source）" % run.seed}
 	d["timeline"] = _timeline(rows, ev, info, hit)
@@ -164,6 +165,21 @@ static func _r(v: Variant) -> Variant:
 
 static func _rv(v: Variant) -> Variant:
 	return (v as Array).map(_r) if v is Array else null
+
+
+## 周圍的一行說法
+static func _around(a: Variant) -> Variant:
+	if not a is Dictionary or (a as Dictionary).is_empty():
+		return null
+	var o := PackedStringArray(["tick %d" % int(a.f), "pos %s" % [_rv(a.pos)]])
+	if a.inside != "":
+		o.append("inside %s" % a.inside)
+	for k: String in a.near_m:
+		var h: Variant = a.near_m[k]
+		o.append("%s %s" % [k, "none" if h == null else "%.2f m %s" % [h[0], h[1]]])
+	for x: Dictionary in a.others:
+		o.append("%s %.2f m, between: %s" % [x.code, x.distance_m, x.between if x.between != "" else "nothing"])
+	return "; ".join(o)
 
 
 static func _short(v: Variant) -> Variant:

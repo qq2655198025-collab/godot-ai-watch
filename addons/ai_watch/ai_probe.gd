@@ -207,6 +207,7 @@ func mark_discontinuity(reason: StringName) -> void:
 	if _w:
 		if jumped_tick < _w.frame:                 # 過場每格都搬：只記第一筆
 			record_event(&"discontinuity", {"reason": reason})
+			_w.note_placed(self, reason)
 		jumped_tick = _w.frame + 1
 
 
