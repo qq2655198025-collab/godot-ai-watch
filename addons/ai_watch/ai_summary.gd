@@ -127,15 +127,19 @@ static func _metrics(rows: Array, hit: int) -> Dictionary:
 	var a := Vector3.ZERO
 	var z := Vector3.ZERO
 	for o: Dictionary in rows:
-		var p := Vector3(o.sim[0], o.sim[1], o.sim[2])
-		low = minf(low, p.y)
+		var flat: bool = o.sim.size() == 2                # 2D：單位是像素
+		var p := Vector3(o.sim[0], o.sim[1], 0.0 if flat else o.sim[2])
+		if flat:
+			m["unit"] = "px"
+		else:
+			low = minf(low, p.y)
 		if int(o.tick) > hit:
 			continue
 		if before == 0:
 			a = p
 		before += 1
 		z = p
-		var sp := Vector3(o.vel[0], o.vel[1], o.vel[2]).length()
+		var sp := Vector3(o.vel[0], o.vel[1], 0.0 if flat else o.vel[2]).length()
 		top = maxf(top, sp)
 		if int(o.tick) == hit:
 			m.speed_at_failure_mps = _r(sp)
@@ -146,7 +150,7 @@ static func _metrics(rows: Array, hit: int) -> Dictionary:
 				step = s
 				step_at = int(o.tick)
 		prev = p
-	m.lowest_y_m = _r(low)
+	m.lowest_y_m = _r(low) if low != INF else null
 	m.observed_ticks_before = maxi(before - 1, 0)
 	m.observed_ticks_after = rows.size() - before
 	if before > 0:
@@ -174,11 +178,13 @@ static func _around(a: Variant) -> Variant:
 	var o := PackedStringArray(["tick %d" % int(a.f), "pos %s" % [_rv(a.pos)]])
 	if a.inside != "":
 		o.append("inside %s" % a.inside)
-	for k: String in a.near_m:
-		var h: Variant = a.near_m[k]
-		o.append("%s %s" % [k, "none" if h == null else "%.2f m %s" % [h[0], h[1]]])
+	var unit := "m" if a.has("near_m") else "px"
+	var near: Dictionary = a["near_" + unit]
+	for k: String in near:
+		var h: Variant = near[k]
+		o.append("%s %s" % [k, "none" if h == null else "%.2f %s %s" % [h[0], unit, h[1]]])
 	for x: Dictionary in a.others:
-		o.append("%s %.2f m, between: %s" % [x.code, x.distance_m, x.between if x.between != "" else "nothing"])
+		o.append("%s %.2f %s, between: %s" % [x.code, x["distance_" + unit], unit, x.between if x.between != "" else "nothing"])
 	return "; ".join(o)
 
 

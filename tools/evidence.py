@@ -85,6 +85,8 @@ def violations(doc: dict, rule: str = "", code: str = "") -> list:
 # ---------------------------------------------------------------- 摘要
 
 def _v(a) -> str:
+    if isinstance(a, list) and len(a) == 2:                 # 2D：像素
+        return "(%.1f, %.1f)" % tuple(a)
     return "(%.2f, %.2f, %.2f)" % tuple(a) if isinstance(a, list) and len(a) == 3 else str(a)
 
 
@@ -114,7 +116,7 @@ def _round(v):
 
 
 def _name(x: str) -> str:
-    """沒取名的節點是「類別@(x, y, z)」：摘要只留座標"""
+    """沒取名的節點是「類別@(x, y, z)」：3D 摘要只留座標"""
     return re.sub(r"^\w+@\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)$", lambda m: "@(%.1f,%.1f,%.1f)" % tuple(map(float, m.groups())), x)
 
 
@@ -122,14 +124,17 @@ def _around(a: dict) -> list[str]:
     """周圍的事實：位置、六個方向的距離、和附近重要物件之間隔著什麼"""
     if not a or not a.get("pos"):
         return []
-    near = a.get("near_m", {})
+    flat = "near_px" in a
+    unit = "像素" if flat else "公尺"
+    near = a.get("near_px" if flat else "near_m", {})
     hit = "，".join("%s %.2f %s" % (k, v[0], _name(v[1])) for k, v in near.items() if v)
     none = "、".join(k for k, v in near.items() if v is None)
     out = ["  第 %s 格 %s%s" % (a.get("f"), _v(a["pos"]), "，在 %s 裡面" % _name(a["inside"]) if a.get("inside") else ""),
-           "  碰撞體（方向、公尺、哪一個）：" + (hit or "無") + ("；沒碰到：" + none if none else "")]
+           "  碰撞體（方向、%s、哪一個）：" % unit + (hit or "無") + ("；沒碰到：" + none if none else "")]
     others = a.get("others", [])
-    for o in [o for o in others if o["distance_m"] <= NEAR] or others[:1]:
-        out.append("  和 %s 距離 %.2f 公尺，中間%s" % (o["code"], o["distance_m"], "隔著 " + _name(o["between"]) if o["between"] else "沒有東西"))
+    dist = "distance_px" if flat else "distance_m"
+    for o in [o for o in others if o[dist] <= NEAR * (64 if flat else 1)] or others[:1]:
+        out.append("  和 %s 距離 %.2f %s，中間%s" % (o["code"], o[dist], unit, "隔著 " + _name(o["between"]) if o["between"] else "沒有東西"))
     return out
 
 

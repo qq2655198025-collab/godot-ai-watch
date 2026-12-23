@@ -89,6 +89,11 @@ func _trace_tick() -> void:
 	for p: AIProbe in _watch.probes():
 		if not is_instance_valid(p):
 			continue
+		if p.flat and p.body.is_inside_tree():
+			var at2 := (p.body as Node2D).global_position
+			var v2: Variant = p.body.get(&"velocity")
+			sim[_watch.persistent_id(p)] = [at2.x, at2.y] + ([v2.x, v2.y] if v2 is Vector2 else [])
+			continue
 		var t := p.target() as Node3D
 		if t == null or not t.is_inside_tree():
 			continue

@@ -49,6 +49,7 @@ var slot := -1                    ## 環形緩衝的第幾欄，-1 是沒有位�
 
 ## sample_sequence：每標一次階段、每取一筆樣、每記一個事件加 1（全部探針共用）
 static var seq := 0
+static var px_per_m := 64.0       ## AIWatchConfig.pixels_per_meter
 
 var last_pos := Vector3.INF
 var last_vel := Vector3.ZERO
@@ -57,7 +58,9 @@ var drawn := false
 var first_sample := true
 
 ## 每格都要用的東西先記好（進場時填）
-var node3d: Node3D                ## 被觀察的對象
+var body: Node                    ## 被觀察的對象：Node3D 或 Node2D，其他是 null
+var node3d: Node3D                ## 同一個；不是 Node3D 就是 null
+var flat := false                 ## 2D 物件。緩衝和規則裡的位置、速度一律是公尺：2D 的 (x, y) 像素放在 (x, 0, z)，輸出時才換回像素
 var char_body: CharacterBody3D    ## 同一個；不是 CharacterBody3D 就是 null
 var ring: AIRing
 var track: RefCounted             ## AIContracts 記的檢查狀態
@@ -99,6 +102,8 @@ func _enter_tree() -> void:
 	for k: String in _observed:
 		_field_names.append(StringName("obs." + k))
 	node3d = target() as Node3D
+	flat = target() is Node2D
+	body = target() if flat else node3d
 	char_body = target() as CharacterBody3D
 	has_active = &"active" in target()
 	has_alive = &"alive" in target()
@@ -173,6 +178,24 @@ func mark_phase(phase: Phase, value := Vector3.ZERO) -> void:
 	seq += 1
 	_phase_seq[i] = seq
 	_phase_value[i] = value
+
+
+## 2D 遊戲用這個：value 是像素（速度就是像素／秒）
+func mark_phase_2d(phase: Phase, value := Vector2.ZERO) -> void:
+	mark_phase(phase, to_m(value))
+
+
+static func to_m(v: Vector2) -> Vector3:
+	return Vector3(v.x, 0.0, v.y) / px_per_m
+
+
+static func to_px(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z) * px_per_m
+
+
+## 內部的公尺值 → 給人和 AI 看的值：2D 是像素
+func shown(v: Vector3) -> Variant:
+	return to_px(v) if flat else v
 
 
 ## AIWatch 給位子（r 是 null：收回位子）
@@ -320,6 +343,8 @@ func intent_info() -> Dictionary:
 		var gp: Variant = _intent_target.get(&"global_position")
 		if gp is Vector3:
 			g += " @ (%.2f, %.2f, %.2f)" % [gp.x, gp.y, gp.z]
+		elif gp is Vector2:
+			g += " @ (%.1f, %.1f)" % [gp.x, gp.y]
 	return {"intent": INTENT_NAMES[intent()], "reason": String(_intent_reason), "goal": g,
 		"since": _intent_since, "reported_at": _intent_at}
 
@@ -351,6 +376,9 @@ static func stable_id(n: Node) -> String:
 	if n is Node3D and n.is_inside_tree():
 		var at := (n as Node3D).global_position
 		return "%s@(%.2f, %.2f, %.2f)" % [kind(n), at.x, at.y, at.z]
+	if n is Node2D and n.is_inside_tree():
+		var at := (n as Node2D).global_position
+		return "%s@(%.1f, %.1f)" % [kind(n), at.x, at.y]
 	return kind(n)
 
 

@@ -11,14 +11,14 @@ extends Node
 ##
 ## 不寫程式的用法（每組重新載入場景、把一個節點搬過去、跑幾秒，看 AIWatch 有沒有記到違規）：
 ##   godot --headless --fixed-fps 60 --path . res://addons/ai_watch/ai_sweep.tscn -- scene=res://關卡.tscn move=Enemy at="-3,1,0;-3,1,4" yaw=0,90,180,270 seeds=1-3 seconds=5
-##   ring=1.5        每個位置再加前後左右各一個，相距 1.5 公尺
+##   ring=1.5        每個位置再加前後左右各一個，相距 1.5 公尺（2D：位置寫 at="x,y;x,y"，單位都是像素）
 ##   rules=V04_NO_PROGRESS,V01_OUT_OF_WORLD   只有這些規則算失敗；不寫就全部都算
 ##   out=user://sweep.json                    結果也寫成 JSON
 ##   結束碼：0 全部通過、1 有失敗、2 沒辦法判斷（參數錯、場景裡沒有探針、起點在牆裡）
 ##
 ## 自己的情境用法（要接遊戲自己的開局、判斷）：
 ##   var r := await AISweep.run(AISweep.combos(spots, [0, 90, 180, 270], [1, 2, 3]), my_check)
-##   my_check(at: Vector3, yaw_deg: float, seed_n: int) -> String：回傳空字串＝通過，否則寫看到什麼；SKIP 開頭＝這組不能判斷
+##   my_check(at: Vector3（2D 是 Vector2）, yaw_deg: float, seed_n: int) -> String：回傳空字串＝通過，否則寫看到什麼；SKIP 開頭＝這組不能判斷
 
 const SKIP := "SKIP "
 
@@ -26,13 +26,13 @@ const SKIP := "SKIP "
 ## 所有組合：[位置, 角度, 種子]
 static func combos(places: Array, yaws: Array = [0.0], seeds: Array = [0], ring := 0.0) -> Array:
 	var spots: Array = []
-	for p: Vector3 in places:
+	for p: Variant in places:                      # Vector3 或 Vector2（2D，像素）
 		spots.append(p)
 		if ring > 0.0:
-			for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+			for d: Variant in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP] if p is Vector2 else [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
 				spots.append(p + d * ring)
 	var out: Array = []
-	for p: Vector3 in spots:
+	for p: Variant in spots:
 		for y in yaws:
 			for s in seeds:
 				out.append([p, float(y), int(s)])
@@ -47,9 +47,8 @@ static func run(cases: Array, check: Callable) -> Dictionary:
 		if why == "":
 			r.passed += 1
 			continue
-		var at: Vector3 = c[0]
 		var skip := why.begins_with(SKIP)
-		(r.skipped if skip else r.failed).append({"at": [at.x, at.y, at.z], "yaw": c[1], "seed": c[2], "why": why.trim_prefix(SKIP)})
+		(r.skipped if skip else r.failed).append({"at": str(c[0]), "yaw": c[1], "seed": c[2], "why": why.trim_prefix(SKIP)})
 	return r
 
 
@@ -58,7 +57,7 @@ static func text(r: Dictionary) -> String:
 	var o := PackedStringArray(["SWEEP total=%d passed=%d failed=%d skipped=%d" % [r.total, r.passed, r.failed.size(), r.skipped.size()]])
 	for k: String in ["failed", "skipped"]:
 		for f: Dictionary in r[k]:
-			o.append("%s at=(%.2f, %.2f, %.2f) yaw=%d seed=%d  %s" % [k.to_upper().trim_suffix("ED").trim_suffix("P"), f.at[0], f.at[1], f.at[2], f.yaw, f.seed, f.why])
+			o.append("%s at=%s yaw=%d seed=%d  %s" % [k.to_upper().trim_suffix("ED").trim_suffix("P"), f.at, f.yaw, f.seed, f.why])
 	return "\n".join(o)
 
 
@@ -85,11 +84,13 @@ func _ready() -> void:
 		var v := p.split_floats(",")
 		if v.size() == 3:
 			places.append(Vector3(v[0], v[1], v[2]))
+		elif v.size() == 2:
+			places.append(Vector2(v[0], v[1]))
 	var path := String(a.get("scene", ""))
 	if _w == null or not _w.is_physics_processing():
 		return _quit_bad("AIWatch 沒有啟用")
 	if not ResourceLoader.exists(path) or _move == "" or places.is_empty():
-		return _quit_bad("要有 scene=、move=、at=\"x,y,z;x,y,z\"")
+		return _quit_bad("要有 scene=、move=、at=\"x,y,z;x,y,z\"（2D 是 \"x,y;x,y\"）")
 	_scene = load(path)
 	var r := await run(combos(places, _numbers(a.get("yaw", "0")), _numbers(a.get("seeds", "1")), float(a.get("ring", "0"))), _one)
 	print(text(r))
@@ -119,18 +120,18 @@ static func _numbers(s: String) -> Array:
 	return out
 
 
-func _one(at: Vector3, yaw: float, seed_n: int) -> String:
+func _one(at: Variant, yaw: float, seed_n: int) -> String:
 	seed(seed_n)
 	var root := _scene.instantiate()
-	var n := root.get_node_or_null(_move) as Node3D
-	if n == null:
+	var n := root.get_node_or_null(_move)
+	if not (n is Node3D and at is Vector3 or n is Node2D and at is Vector2):
 		root.free()
-		return SKIP + "場景裡沒有節點 " + _move
+		return SKIP + "場景裡沒有節點 %s，或位置的數字個數和 2D／3D 對不上" % _move
 	var mode := n.process_mode
 	n.process_mode = Node.PROCESS_MODE_DISABLED    # 先停住：等場景的碰撞體進物理世界，看完起點再放它動
 	add_child(root)
-	n.global_position = at
-	n.rotation.y = deg_to_rad(yaw)
+	n.set(&"global_position", at)
+	n.set(&"rotation", deg_to_rad(yaw) if n is Node2D else Vector3(n.rotation.x, deg_to_rad(yaw), n.rotation.z))
 	for i in 2:
 		await get_tree().physics_frame
 	var why := _start_problem(n)
@@ -148,11 +149,11 @@ func _one(at: Vector3, yaw: float, seed_n: int) -> String:
 
 
 ## 這組能不能判斷：要有探針在記；起點不能在牆裡
-func _start_problem(n: Node3D) -> String:
+func _start_problem(n: Node) -> String:
 	if _w.probes().is_empty():
 		return SKIP + "場景裡沒有 AIProbe，不能判斷"
 	for p: AIProbe in _w.probes():
-		if p.node3d == n:
+		if p.body == n:
 			var a: Dictionary = _w.around(p)
 			if a.get("inside", "") != "":
 				return SKIP + "起點在 %s 裡面" % a.inside

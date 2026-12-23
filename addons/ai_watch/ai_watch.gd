@@ -141,6 +141,7 @@ func _load_config() -> void:
 		config = load(path) as AIWatchConfig
 	if config == null:
 		config = AIWatchConfig.new()
+	AIProbe.px_per_m = config.pixels_per_meter
 
 
 func _pick_actions() -> void:
@@ -226,6 +227,8 @@ func _open_entity(p: AIProbe, c: String) -> void:
 	entity_table.append({"entity": p.entity, "slot": p.slot, "persistent_id": pid, "code": c,
 		"label": AIProbe.kind(p.target()), "important": p.important, "fields": p.column_names(),
 		"enums": p.enum_names, "start_tick": frame, "end_tick": -1, "cleared": false, "first_seen": {}, "last_placed": {}})
+	if p.flat:
+		entity_table[-1]["dims"] = 2               # 只有 2D 物件有這個欄位：位置是 [x, y] 像素
 	_by_code[c] = p.entity
 
 
@@ -271,8 +274,8 @@ func _check_order(p: AIProbe, c: String) -> void:
 
 func unregister(p: AIProbe) -> void:
 	if enabled and _probes.has(p):
-		var t := p.target() as Node3D
-		var at: Variant = t.global_position if t and t.is_inside_tree() else null
+		var t := p.target()
+		var at: Variant = t.get(&"global_position") if t and t.is_inside_tree() else null
 		record_event(p, &"exit_tree", {"pos": at} if at != null else {})   # 刪除前當下記一筆
 	_probes.erase(p)
 	_ids_dirty = true
@@ -471,12 +474,18 @@ func _sample_all(row: int, delta: float) -> int:
 		var s := p.slot
 		if s >= 0:
 			p._phase_at = phases + s * AIRing.PHASES
-		var t := p.node3d
+		var t := p.body
 		if t == null:                              # 名單裡的一定還在場景樹上：探針離場當下就登出（AIProbe._exit_tree）
 			continue
-		var at := t.global_position
-		var body := p.char_body
-		var v := body.velocity if body else _velocity(p, t, at, delta)
+		var at: Vector3
+		var v: Vector3
+		if p.flat:
+			at = AIProbe.to_m((t as Node2D).global_position)
+			v = _velocity_2d(p, t as Node2D, at, delta)
+		else:
+			at = p.node3d.global_position
+			var body := p.char_body
+			v = body.velocity if body else _velocity(p, p.node3d, at, delta)
 		p.last_pos = at
 		p.last_vel = v
 		buf[n] = at
@@ -517,8 +526,8 @@ func _sample_all(row: int, delta: float) -> int:
 	AIProbe.seq = seq
 	if not sum.is_finite():                            # 有人的數值壞掉（NaN／無限大會一路傳到總和）：這時才逐個找
 		for p in _probes:
-			if p.node3d and not (p.last_pos + p.last_vel).is_finite():
-				report(p.code, &"nan", "位置或速度壞掉（NaN／無限大）", {"pos": p.last_pos, "vel": p.last_vel})
+			if p.body and not (p.last_pos + p.last_vel).is_finite():
+				report(p.code, &"nan", "位置或速度壞掉（NaN／無限大）", {"pos": p.shown(p.last_pos), "vel": p.shown(p.last_vel)})
 	return n
 
 
@@ -529,6 +538,14 @@ func _velocity(p: AIProbe, t: Node3D, at: Vector3, delta: float) -> Vector3:
 	if p.last_pos != Vector3.INF and delta > 0.0:
 		return (at - p.last_pos) / delta
 	return Vector3.ZERO
+
+
+func _velocity_2d(p: AIProbe, t: Node2D, at: Vector3, delta: float) -> Vector3:
+	if t is CharacterBody2D:
+		return AIProbe.to_m((t as CharacterBody2D).velocity)
+	if t is RigidBody2D:
+		return AIProbe.to_m((t as RigidBody2D).linear_velocity)
+	return (at - p.last_pos) / delta if p.last_pos != Vector3.INF and delta > 0.0 else Vector3.ZERO
 
 
 ## observe() 回報的值接在一般欄位後面
@@ -581,6 +598,14 @@ func _check_motion(p: AIProbe) -> void:
 	p._motion_reported = true
 	var info := p.intent_info()
 	var kind := "停住" if path < config.motion_min_displacement * 2.0 else "原地抖"
+	if p.flat:
+		var px := AIProbe.px_per_m
+		report(p.code, RULE_MOTION,
+			"應該在動卻沒動（%s）：%.1f 秒內活動範圍 %.1f 像素、路程 %.1f 像素；意圖來源 %s，目標 %s" % [kind, config.motion_window, extent * px, path * px, info.reason, info.goal],
+			{"expected": "活動範圍 >= %.1f 像素" % (config.motion_min_displacement * px), "extent_px": extent * px,
+				"path_px": path * px, "pattern": kind, "window": config.motion_window,
+				"reason": info.reason, "goal": info.goal, "intent_since": info.since})
+		return
 	report(p.code, RULE_MOTION,
 		"應該在動卻沒動（%s）：%.1f 秒內水平範圍 %.2f 公尺、路程 %.2f 公尺；意圖來源 %s，目標 %s" % [kind, config.motion_window, extent, path, info.reason, info.goal],
 		{"expected": "水平範圍 >= %.2f 公尺" % config.motion_min_displacement, "extent": extent,
@@ -610,7 +635,10 @@ func _look_around() -> void:
 ##   near_m：方向 → [公尺, 碰到誰]；surround_range 內沒碰到是 null。軸是世界座標
 ##   inside：看出去的那一點就在誰裡面（沒有就是空字串）
 ##   others：最近的幾個重要物件：{"code", "pos", "distance_m", "between"}，between 是中間第一個碰撞體，沒有就是空字串
+## 2D 物件是 near_px、distance_px，方向是 +x -x +y（往下）-y（往上），從物件原點看出去
 func around(p: AIProbe) -> Dictionary:
+	if p.flat:
+		return _around_2d(p)
 	var t := p.node3d
 	if t == null or not t.is_inside_tree():
 		return {}
@@ -651,6 +679,45 @@ func around(p: AIProbe) -> Dictionary:
 		q.to = at + up
 		var hit := space.intersect_ray(q)
 		out.others.append({"code": o.code, "pos": _vec(at), "distance_m": snappedf(at.distance_to(t.global_position), 0.01),
+			"between": "" if hit.is_empty() else AIProbe.stable_id(hit.collider)})
+	return out
+
+
+func _around_2d(p: AIProbe) -> Dictionary:
+	var t := p.body as Node2D
+	if t == null or not t.is_inside_tree():
+		return {}
+	var here := t.global_position
+	var out := {"f": frame, "pos": [here.x, here.y], "inside": "", "near_px": {}, "others": []}
+	var q := PhysicsRayQueryParameters2D.new()
+	q.collision_mask = config.surround_mask
+	q.hit_from_inside = true
+	var skip: Array[RID] = []
+	var others: Array = []
+	for o in _probes:
+		if o.body is CollisionObject2D:
+			skip.append((o.body as CollisionObject2D).get_rid())
+		if o != p and o.important and o.flat and o.body.is_inside_tree() and (o.body as Node2D).get_world_2d() == t.get_world_2d():
+			others.append(o)
+	q.exclude = skip
+	q.from = here
+	var space := t.get_world_2d().direct_space_state
+	for d: Array in [["+x", Vector2.RIGHT], ["-x", Vector2.LEFT], ["+y", Vector2.DOWN], ["-y", Vector2.UP]]:
+		q.to = here + d[1] * config.surround_range * config.pixels_per_meter
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			out.near_px[d[0]] = null
+			continue
+		if (hit.normal as Vector2) == Vector2.ZERO:
+			out.inside = AIProbe.stable_id(hit.collider)
+		out.near_px[d[0]] = [snappedf(here.distance_to(hit.position), 0.1), AIProbe.stable_id(hit.collider)]
+	others.sort_custom(func(a: AIProbe, b: AIProbe) -> bool:
+		return (a.body as Node2D).global_position.distance_squared_to(here) < (b.body as Node2D).global_position.distance_squared_to(here))
+	for o: AIProbe in others.slice(0, 3):
+		var at := (o.body as Node2D).global_position
+		q.to = at
+		var hit := space.intersect_ray(q)
+		out.others.append({"code": o.code, "pos": [at.x, at.y], "distance_px": snappedf(at.distance_to(here), 0.1),
 			"between": "" if hit.is_empty() else AIProbe.stable_id(hit.collider)})
 	return out
 
@@ -792,8 +859,8 @@ func state_at(code: String, at_frame: int) -> Dictionary:
 	for d: Dictionary in _states_of(ring, ent, cells):
 		st = d
 	var row := c / ring.slots
-	return {"code": code, "f": ring.row_tick[row], "t": ring.row_time[row], "pos": _vec(ring.positions[c]),
-		"vel": _vec(ring.velocities[c]), "state": st}
+	return {"code": code, "f": ring.row_tick[row], "t": ring.row_time[row], "pos": _vec(ring.positions[c], ent.has("dims")),
+		"vel": _vec(ring.velocities[c], ent.has("dims")), "state": st}
 
 
 func _entity_of(code: String) -> Dictionary:
@@ -840,13 +907,13 @@ func _states_of(r: AIRing, ent: Dictionary, cells: PackedInt32Array) -> Array:
 
 
 ## 一個 cell 裡標過的階段 → {階段名: {"seq", "value"}}
-func _phases_at(r: AIRing, c: int) -> Dictionary:
+func _phases_at(r: AIRing, c: int, flat := false) -> Dictionary:
 	var out := {}
 	var began := r.row_seq[c / r.slots]
 	for k in AIRing.PHASES:
 		var i := c * AIRing.PHASES + k
 		if r.phase_seq[i] > began:
-			out[AIProbe.Phase.keys()[k]] = {"seq": r.phase_seq[i], "value": _vec(r.phase_value[i])}
+			out[AIProbe.Phase.keys()[k]] = {"seq": r.phase_seq[i], "value": _vec(r.phase_value[i], flat)}
 	return out
 
 
@@ -877,6 +944,7 @@ func _query(r: AIRing, code: String, seconds: float) -> Dictionary:
 	var ent := _entity_of(code)
 	if ent.is_empty():
 		return {}
+	var flat: bool = ent.has("dims")
 	var since := game_time - seconds if seconds > 0.0 else -1.0e9
 	var cells := PackedInt32Array()
 	for c in r.cells_of(ent.entity, ent.slot, 0, frame):
@@ -894,10 +962,10 @@ func _query(r: AIRing, code: String, seconds: float) -> Dictionary:
 		fr.append(r.row_tick[row])
 		rf.append(r.row_render[row])
 		sq.append(r.cell_seq[c])
-		ps.append(_vec(r.positions[c]))
-		vs.append(_vec(r.velocities[c]))
+		ps.append(_vec(r.positions[c], flat))
+		vs.append(_vec(r.velocities[c], flat))
 		vis.append(_vec(r.visuals[c]) if r.flags[c] & AIRing.ST_VISUAL else null)
-		ph.append(_phases_at(r, c))
+		ph.append(_phases_at(r, c, flat))
 	var st := _states_of(r, ent, cells)
 	var ev: Array = []
 	for e in recent_events(seconds):
@@ -908,7 +976,7 @@ func _query(r: AIRing, code: String, seconds: float) -> Dictionary:
 				s.merge({"f": e.f, "t": e.t, "phase": e.phase, "sample_sequence": e.sample_sequence, "event": e.event})
 				st.append(s)
 	st.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.sample_sequence < b.sample_sequence)
-	return {
+	var out := {
 		"code": code, "persistent_id": ent.persistent_id, "entity": ent.entity, "label": ent.label, "ended_frame": ent.end_tick,
 		"first_seen": ent.first_seen, "last_placed": ent.last_placed,   # 第一次記錄到、最近一次被直接搬動時的周圍（不受緩衝長度限制）
 		"phase": "GAMEPLAY_TICK_END", "position_source": "simulation",   # pos 每一筆都是這個階段的模擬位置
@@ -916,6 +984,9 @@ func _query(r: AIRing, code: String, seconds: float) -> Dictionary:
 		"visual_pos": vis,                         # 這一格之前最後一次畫出來的位置；null＝沒有新的畫面或不是重要物件
 		"phases": ph, "states": st, "events": ev,
 	}
+	if flat:
+		out["dims"] = 2                            # pos、vel、phases 是 [x, y]，單位像素（y 往下）
+	return out
 
 
 func recent_events(seconds := 0.0) -> Array:
@@ -1036,12 +1107,12 @@ func export_records(only_code := "", from := 0) -> Dictionary:
 			st[int(s.f)] = s
 		for c in cells:
 			var tk := fz.row_tick[c / fz.slots]
-			var ph := _phases_at(fz, c)
+			var ph := _phases_at(fz, c, e.has("dims"))
 			for k: String in ph:
 				obs.append({"tick": tk, "seq": ph[k].seq, "phase": k, "entity": e.entity, "value": ph[k].value})
 			var o := {"tick": tk, "seq": fz.cell_seq[c], "phase": "GAMEPLAY_TICK_END", "entity": e.entity,
 				"t": fz.row_time[c / fz.slots], "render_frame": fz.row_render[c / fz.slots],
-				"sim": _vec(fz.positions[c]), "vel": _vec(fz.velocities[c]),
+				"sim": _vec(fz.positions[c], e.has("dims")), "vel": _vec(fz.velocities[c], e.has("dims")),
 				"visual": _vec(fz.visuals[c]) if fz.flags[c] & AIRing.ST_VISUAL else null}
 			if st.has(tk):
 				var s: Dictionary = st[tk]
@@ -1121,9 +1192,9 @@ func initial_state() -> Dictionary:
 	var objs := {}
 	for p in _probes:
 		if is_instance_valid(p):
-			var t := p.target() as Node3D
+			var t := p.body
 			if t and t.is_inside_tree():
-				objs[p.code] = {"pos": _vec(t.global_position), "state": _jsonable(p.read_state())}
+				objs[p.code] = {"pos": _jsonable(t.get(&"global_position")), "state": _jsonable(p.read_state())}
 	out["objects"] = objs
 	if _rules and _rules.has_method(&"initial_state"):
 		out["game"] = _jsonable(_rules.call(&"initial_state"))
@@ -1174,7 +1245,9 @@ func _pure_dict(d: Dictionary) -> Dictionary:
 	return out
 
 
-func _vec(v: Vector3) -> Array:
+func _vec(v: Vector3, flat := false) -> Array:
+	if flat:
+		return [v.x * AIProbe.px_per_m, v.z * AIProbe.px_per_m]
 	return [v.x, v.y, v.z]      # 原始資料不四捨五入，要好看在摘要裡做
 
 

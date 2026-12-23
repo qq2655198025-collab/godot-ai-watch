@@ -29,6 +29,9 @@ extends Resource
 @export var surround_height := 0.5
 ## 看哪些碰撞層；被觀測的物件自己一律不算
 @export_flags_3d_physics var surround_mask := 0xFFFFFFFF
+## 2D 遊戲：幾個像素當成 1 公尺。這份設定和規則裡的公尺門檻都照這個換算；證據裡 2D 物件一律寫像素。
+## 用 2 的次方（32、64、128）換算才不會有誤差
+@export var pixels_per_meter := 64.0
 ## 一次執行最多寫幾份證據
 @export var max_evidence_per_run := 20
 ## 遊戲專屬的規則腳本（RefCounted，可有 setup/tick/reset/context 四個函式）

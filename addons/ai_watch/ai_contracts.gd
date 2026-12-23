@@ -51,6 +51,13 @@ class Track:
 
 var enabled := true
 var bounds: Array[AABB] = []           ## 合法範圍，由關卡提供
+## 2D 關卡用這個設合法範圍（像素）
+var bounds_2d: Array[Rect2] = []:
+	set(v):
+		bounds_2d = v
+		bounds.clear()
+		for r in v:
+			bounds.append(AABB(AIProbe.to_m(r.position) + Vector3.DOWN, AIProbe.to_m(r.size) + Vector3.UP * 2.0))
 var cfg := {}
 var fires := {}                        ## 規則 → 報了幾次
 
@@ -108,7 +115,7 @@ func tick(w: Node, delta: float, excuse: Callable) -> void:
 	var asks := excuse.is_valid()
 	var step2 := float(cfg[V04].min_m) ** 2
 	for p: AIProbe in w.probes():
-		var body := p.node3d
+		var body := p.body
 		# 不在場：再出場時重新算。條件和 AIProbe.is_live() 一樣，寫開來省一次呼叫
 		if body == null or not body.is_physics_processing() or (p.has_active and body.get(&"active") == false) \
 				or (p.has_alive and body.get(&"alive") == false) or not body.is_inside_tree():
@@ -227,18 +234,24 @@ func _detail(w: Node, p: AIProbe, k: Track, i: int) -> Dictionary:
 	var at := p.last_pos
 	match i:
 		0:
-			return {"pos": at, "expected": "在關卡提供的合法範圍內"}
+			return {"pos": p.shown(at), "expected": "在關卡提供的合法範圍內"}
 		1:
 			var m := _jump_max(w, p, k, w.get_physics_process_delta_time())
 			var d := at - k.prev
+			if p.flat:
+				return {"expected": "一格移動 <= %.1f 像素" % (m.x * AIProbe.px_per_m),
+					"moved_px": Vector2(d.x, d.z).length() * AIProbe.px_per_m, "from": p.shown(k.prev), "to": p.shown(at)}
 			return {"expected": "水平 <= %.3f 公尺、垂直 <= %.3f 公尺" % [m.x, m.y],
 				"horizontal_m": Vector2(d.x, d.z).length(), "vertical_m": absf(d.y), "from": k.prev, "to": at}
 		2:
 			var ask: Vector3 = w.phase_value(p, AIProbe.Phase.DECISION_COMPLETED)
+			if p.flat:
+				return {"expected": "%d 格內前進 >= %.1f 像素" % [int(c.ticks), float(c.min_m) * AIProbe.px_per_m],
+					"moved_px": AIProbe.to_px(at - k.anchor).length(), "asked_speed_pxps": AIProbe.to_px(ask).length(), "pos": p.shown(at)}
 			return {"expected": "%d 格內前進 >= %.2f 公尺" % [int(c.ticks), float(c.min_m)],
 				"moved_m": Vector2(at.x - k.anchor.x, at.z - k.anchor.z).length(), "asked_speed_mps": Vector2(ask.x, ask.z).length(), "pos": at}
 	var s: Variant = p.named(p.state_field, k.state)
-	return {"expected": "%s <= %.1f 秒" % [s, k.state_max], "state": s, "seconds": k.state_t, "pos": at}
+	return {"expected": "%s <= %.1f 秒" % [s, k.state_max], "state": s, "seconds": k.state_t, "pos": p.shown(at)}
 
 
 func _step(w: Node, p: AIProbe, k: Track, i: int, excuse: Callable, r: int) -> void:

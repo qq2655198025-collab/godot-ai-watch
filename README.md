@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-A Godot 4 plugin that records what actually happened while a 3D game ran, so that an AI or a person can look at the facts. It is written in pure GDScript and does not modify the engine. The longer-term goal is a set of small tools that help people make games together with AI.
+A Godot 4 plugin that records what actually happened while a game ran, so that an AI or a person can look at the facts. It is written in pure GDScript and does not modify the engine. The longer-term goal is a set of small tools that help people make games together with AI.
 
 > **Status: early, usable for recording.** The recorder was tested in one 3D game in development and installs in an empty Godot 4.7.2 project. It catches moving problems that raise no error. **So far we do not see it raising the rate at which an AI fixes bugs** (10/18 without evidence, 11/18 with). See [measured results](docs/results.md).
 
@@ -66,7 +66,7 @@ Make it easier for everyone to develop games with AI.
 
 - Godot 4.7.2 stable (standard build), GDScript
 - Developed on Windows
-- Only 3D (`Node3D`) objects are recorded. 2D is not supported yet.
+- 2D (`Node2D`) works in a small example and a small test. It has not been used in a real 2D game.
 - Planned integrations: godot-ai, gdUnit4, GDTuner (see [sources.md](docs/sources.md))
 
 ## Quick start

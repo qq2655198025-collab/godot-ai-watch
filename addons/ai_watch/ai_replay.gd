@@ -195,6 +195,11 @@ func state_parts() -> PackedStringArray:
 		for p: Variant in watch.call(&"probes"):
 			if not is_instance_valid(p):
 				continue
+			var flat := (p as Node).call(&"target") as Node2D
+			if flat and flat.is_inside_tree():
+				var px := (flat.global_position * 100.0).round()
+				parts.append("%s:%d,%d" % [p.get(&"code"), px.x, px.y])
+				continue
 			var t := (p as Node).call(&"target") as Node3D
 			if t and t.is_inside_tree():
 				var at := (t.global_position * 100.0).round()
