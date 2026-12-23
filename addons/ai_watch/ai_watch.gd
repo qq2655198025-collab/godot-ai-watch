@@ -79,6 +79,10 @@ var _actions: Array[StringName] = []
 var _event_seq := 0
 var _viol_seq := 0
 var _pending: Array = []               ## 等事後收集完才寫的證據 {reason, code, due, trigger}
+var _jobs: Array[Dictionary] = []      ## 背景正在寫的證據：{task, snap, path, trigger}
+## 證據在背景整理和寫檔，玩的時候才不會頓一下。沒有畫面的自動測試不怕頓、要當下就有檔案，所以直接寫完
+var background_write := DisplayServer.get_name() != "headless"
+var _wrote := false                    ## 快照用：這份寫成功了沒
 var _normal_every := 4
 var _look: Array = []                  ## 這一格取樣之後要看一次周圍的：[探針, 要填的 Dictionary]
 var _skip: Array[RID] = []
@@ -429,6 +433,8 @@ func _physics_process(delta: float) -> void:
 				_check_order(p, p.code)
 	if not _pending.is_empty():
 		_write_due(false)
+	if not _jobs.is_empty():
+		_finish_jobs(false)
 
 
 ## 這一格的世界摘要（DIGEST_ALGO）。欄位、順序、編碼改了就要改版本。
@@ -481,6 +487,7 @@ func _sample_all(row: int, delta: float) -> int:
 		if s >= 0:
 			p._phase_at = phases + s * AIRing.PHASES
 		var t := p.body
+		p.live = t != null and t.is_physics_processing() and not (p.has_active and t.get(&"active") == false) and not (p.has_alive and t.get(&"alive") == false)
 		if t == null:                              # 名單裡的一定還在場景樹上：探針離場當下就登出（AIProbe._exit_tree）
 			continue
 		var at: Vector3
@@ -817,8 +824,10 @@ func _write_due(all: bool) -> void:
 		var pe: Dictionary = _pending[k]
 		if all or game_time >= float(pe.due):
 			_pending.remove_at(k)
-			var path := _write_evidence(String(pe.reason), String(pe.code), pe.trigger)
-			(pe.trigger as Dictionary)["evidence"] = path
+			if background_write and not all:
+				_start_job(String(pe.reason), String(pe.code), pe.trigger)
+			else:
+				(pe.trigger as Dictionary)["evidence"] = _write_evidence(String(pe.reason), String(pe.code), pe.trigger)
 		else:
 			k += 1
 
@@ -828,8 +837,13 @@ func flush() -> void:
 	while not _look.is_empty():
 		_look_around()
 	if enabled:
+		_finish_jobs(true)
 		_write_due(true)
 		capsule.flush()
+
+
+func _exit_tree() -> void:
+	_finish_jobs(true)
 
 
 func _notification(what: int) -> void:
@@ -1035,28 +1049,13 @@ func save_evidence(reason: String, focus_code := "") -> String:
 ##   schema_version、run、observations、events、violations 是原始證據，寫入後不再改；
 ##   hypotheses、resolution、verification 留空，給 AI 之後用 tools/evidence.py 填（它會檢查原始區沒被動過）。
 func build_evidence(reason: String, focus_code: String, trigger: Dictionary, focus_only := false) -> Dictionary:
-	# 出事的物件給整個緩衝；其他物件只給附近、最近幾秒，檔案才不會太大
-	var tracks := {}
-	var center := Vector3.INF
-	var fz := ring.freeze()
-	var fe := _entity_of(focus_code)
-	var trig_f := int(trigger.get("f", frame))
-	if not fe.is_empty():                              # 用出事那一刻的位置找附近的人：寫檔時它可能已經掉遠了
-		var fc := _cell_near(fz, fe, trig_f)
-		if fc >= 0:
-			center = fz.positions[fc]
-	var back := config.evidence_other_seconds + maxf(game_time - float(trigger.get("t", game_time)), 0.0)
-	for c: String in _by_code:
-		if c == focus_code or focus_code == "":
-			tracks[c] = _track_doc(fz, c, 0.0, c == focus_code)
-			continue
-		if focus_only:
-			continue
-		var en := _entity_of(c)
-		var cell := _cell_near(fz, en, trig_f)
-		if cell < 0 or not en.important and center != Vector3.INF and fz.positions[cell].distance_to(center) > config.evidence_radius:
-			continue
-		tracks[c] = _track_doc(fz, c, back, false)
+	var doc := _evidence_head(reason, focus_code, trigger)
+	doc.observations.tracks = _evidence_tracks(ring.freeze(), focus_code, int(trigger.get("f", frame)), float(trigger.get("t", game_time)), focus_only)
+	return doc
+
+
+## 除了軌跡以外的部分：要讀遊戲現況，只能在主執行緒做
+func _evidence_head(reason: String, focus_code: String, trigger: Dictionary) -> Dictionary:
 	var events: Array = []
 	for e in recent_events(0.0):
 		if e.has("event"):
@@ -1073,7 +1072,7 @@ func build_evidence(reason: String, focus_code: String, trigger: Dictionary, foc
 		"run": build_run(trigger, reason, focus_code),
 		"observations": {
 			"context": _jsonable(_rules.call(&"context")) if _rules and _rules.has_method(&"context") else {},
-			"input": input_timeline(), "tracks": tracks,
+			"input": input_timeline(), "tracks": {},
 		},
 		"events": events,
 		"violations": violations,
@@ -1081,6 +1080,30 @@ func build_evidence(reason: String, focus_code: String, trigger: Dictionary, foc
 		"resolution": null,
 		"verification": [],
 	}
+
+
+## 出事的物件給整個緩衝；其他物件只給附近、最近幾秒，檔案才不會太大
+func _evidence_tracks(fz: AIRing, focus_code: String, trig_f: int, trig_t: float, focus_only: bool) -> Dictionary:
+	var tracks := {}
+	var center := Vector3.INF
+	var fe := _entity_of(focus_code)
+	if not fe.is_empty():                              # 用出事那一刻的位置找附近的人：寫檔時它可能已經掉遠了
+		var fc := _cell_near(fz, fe, trig_f)
+		if fc >= 0:
+			center = fz.positions[fc]
+	var back := config.evidence_other_seconds + maxf(game_time - trig_t, 0.0)
+	for c: String in _by_code:
+		if c == focus_code or focus_code == "":
+			tracks[c] = _track_doc(fz, c, 0.0, c == focus_code)
+			continue
+		if focus_only:
+			continue
+		var en := _entity_of(c)
+		var cell := _cell_near(fz, en, trig_f)
+		if cell < 0 or not en.important and center != Vector3.INF and fz.positions[cell].distance_to(center) > config.evidence_radius:
+			continue
+		tracks[c] = _track_doc(fz, c, back, false)
+	return tracks
 
 
 ## 某物件在那一格（或之前最近、都沒有就之後最早）的 cell；緩衝裡沒有就 -1
@@ -1215,10 +1238,19 @@ func initial_state() -> Dictionary:
 
 
 func _write_evidence(reason: String, focus_code: String, trigger: Dictionary) -> String:
+	var path := _evidence_path(reason, focus_code, trigger)
+	if path == "" or not _store(path, build_evidence(reason, focus_code, trigger)):
+		return ""
+	evidence_written.append(path)
+	evidence_saved.emit(path)
+	return path
+
+
+## 證據檔名；資料夾建不起來就回傳 ""
+func _evidence_path(reason: String, focus_code: String, trigger: Dictionary) -> String:
 	var dir := ProjectSettings.globalize_path(config.evidence_dir)
 	if DirAccess.make_dir_recursive_absolute(dir) != OK and not DirAccess.dir_exists_absolute(dir):
 		return ""
-	var doc := build_evidence(reason, focus_code, trigger)
 	var safe := reason.validate_filename().replace(" ", "_")
 	if focus_code != "":
 		safe += "_" + focus_code.trim_prefix("#").validate_filename()
@@ -1226,18 +1258,76 @@ func _write_evidence(reason: String, focus_code: String, trigger: Dictionary) ->
 	var at_f := int(trigger.f) if not trigger.is_empty() else frame
 	var path := "%s/%s_f%d_%s.json" % [dir, stamp, at_f, safe]
 	var n := 2
-	while FileAccess.file_exists(path):
+	while FileAccess.file_exists(path) or _jobs.any(func(j: Dictionary) -> bool: return j.path == path):
 		path = path.trim_suffix(".json").trim_suffix("_%d" % (n - 1)) + "_%d.json" % n
 		n += 1
-	var text := JSON.stringify(doc, "\t", false, true)   # 全精度
+	return path
+
+
+func _store(path: String, doc: Dictionary) -> bool:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		return ""
-	f.store_string(text)
+		return false
+	f.store_string(JSON.stringify(doc, "\t", false, true))   # 全精度
 	f.close()
-	evidence_written.append(path)
-	evidence_saved.emit(path)
-	return path
+	return true
+
+
+# ---------------------------------------------------------------- 背景寫證據
+
+## 主執行緒只複製這一刻的紀錄，整理軌跡、轉文字、寫檔交給背景。內容和 _write_evidence 一樣。
+func _start_job(reason: String, focus_code: String, trigger: Dictionary) -> void:
+	var path := _evidence_path(reason, focus_code, trigger)
+	if path == "":
+		return
+	var snap := _snapshot()
+	var task := WorkerThreadPool.add_task(snap._job.bind(path, _evidence_head(reason, focus_code, trigger), focus_code,
+		int(trigger.get("f", frame)), float(trigger.get("t", game_time))), false, "AIWatch evidence")
+	_jobs.append({"task": task, "snap": snap, "path": path, "trigger": trigger})
+
+
+## 只給背景讀的一份複本：不進場景樹，查詢用的函式照用。之後主執行緒怎麼改都影響不到它。
+func _snapshot() -> Node:
+	var o: Node = (get_script() as GDScript).new()
+	o.ring = ring.freeze()
+	o.config = config
+	o.frame = frame
+	o.game_time = game_time
+	o._cap = _cap
+	o._by_code = _by_code.duplicate()
+	o.entity_table = entity_table.duplicate()
+	for e: int in _by_code.values():
+		o.entity_table[e - 1] = entity_table[e - 1].duplicate(true)
+	var ev := recent_events(0.0)
+	o._e_count = ev.size()
+	o._e_head = ev.size() % EVENT_CAP
+	ev.resize(EVENT_CAP)
+	o._events = ev
+	return o
+
+
+## 在背景跑（self 是快照）
+func _job(path: String, doc: Dictionary, focus_code: String, trig_f: int, trig_t: float) -> void:
+	doc.observations.tracks = _evidence_tracks(ring, focus_code, trig_f, trig_t, false)
+	_wrote = _store(path, doc)
+
+
+## 收背景寫完的；all：等全部寫完
+func _finish_jobs(all: bool) -> void:
+	var k := 0
+	while k < _jobs.size():
+		var j := _jobs[k]
+		if not all and not WorkerThreadPool.is_task_completed(j.task):
+			k += 1
+			continue
+		WorkerThreadPool.wait_for_task_completion(j.task)
+		_jobs.remove_at(k)
+		var ok: bool = j.snap._wrote
+		(j.snap as Node).free()
+		if ok:
+			(j.trigger as Dictionary)["evidence"] = j.path
+			evidence_written.append(j.path)
+			evidence_saved.emit(j.path)
 
 
 ## 證據用的軌跡：和 query 一樣，但不重複放事件（事件在頂層 events）

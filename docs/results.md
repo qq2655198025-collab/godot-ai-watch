@@ -41,7 +41,17 @@ Setup: headless; characters are `CharacterBody3D` nodes without collision shapes
 - The public version, run once in a new empty project: 15 characters 121 µs (P99 195), 50 characters 334 µs (P99 574). The P99 is higher than before; this was a single run and we did not look into why.
 - The original target was an average below 150 µs. 15 characters meet it. 50 do not, and the target for 50 was later relaxed to 350.
 - An earlier figure of "about 305 µs" was wrong: the test characters were treated as absent, so every rule check was skipped.
-- This is the time spent in the plugin, not the difference in average frame time with the plugin on and off. That has not been measured. No other computer was tested.
+- The figures above are time spent in the plugin only. No other computer was tested.
+
+**Difference in average frame time, plugin on versus off** (`tools/frame_time.py`; Test game A, 1920×1080, 6 interleaved pairs, identical simulation results; other programs may have been running):
+
+| Observed objects | Off | On | Difference | P99 difference |
+| --- | --- | --- | --- | --- |
+| 20 | 8,612 µs | 8,969 µs | **+357 (SE 32), +4.1%** | +4.6% |
+| 33 | 12,036 µs | 12,717 µs | **+681 (SE 48), +5.7%** | +7.8% |
+
+- The target is below 5% with 20 objects: met. It is not met with 33. A little more was saved after the 33-object run, but the re-run was not completed, so the older number stands.
+- The first 33-object measurement was +8.9%. One cause: writing an evidence file blocked the main thread for about 170–235 ms, a visible hitch on each anomaly. Files are now written in the background; the main thread is blocked for about 1.5–2.7 ms, and the content is byte-identical. Headless runs still write immediately.
 
 ## 3. Real bugs caught and fixed
 

@@ -20,7 +20,7 @@ import sys
 
 def one(a, on: bool) -> tuple[float, float, str]:
     scene = [x for x in a.rest if x.startswith("res://")]
-    args = [x for x in a.rest if not x.startswith("res://") and x != "--"] + ([] if on else ["--no-aiwatch"])
+    args = ([] if on else ["--no-aiwatch"]) + [x for x in a.rest if not x.startswith("res://") and x != "--"]
     cmd = [a.godot, "--fixed-fps", "60", "--disable-vsync", "--resolution", a.resolution, "--path", a.project] + scene + ["--"] + args
     out = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600).stdout.decode("utf-8", "replace")
     m = re.search(r"FRAMETIME frames=\d+ mean_us=([\d.]+) p50_us=\d+ p99_us=(\d+)", out)

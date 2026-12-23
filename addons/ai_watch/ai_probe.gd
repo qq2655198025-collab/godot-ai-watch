@@ -51,6 +51,8 @@ var slot := -1                    ## 環形緩衝的第幾欄，-1 是沒有位�
 static var seq := 0
 static var px_per_m := 64.0       ## AIWatchConfig.pixels_per_meter
 
+var live := false                  ## 這一格取樣時在不在場（和 is_live() 同樣的條件，AIWatch 每格算一次）
+var motion_excuse := -1            ## 遊戲說「現在本來就走不動」（V04 不算）：1 是、0 不是、-1 沒說（改問規則腳本的 contract_excuse）。每格都走的角色很多時設這個比較省
 var last_pos := Vector3.INF
 var last_vel := Vector3.ZERO
 var drawn_at := Vector3.ZERO      ## 上一次畫出來的位置
@@ -291,8 +293,7 @@ func column_value(k: int, t: Node) -> Variant:
 ## 超過 intent_ttl 秒沒回報就變 UNKNOWN，不會被當成卡住。
 ## goal（規格裡叫 target）：它要去的地方（追的對象等），只記進證據；reason：為什麼（例如 &"chase"）。
 func expect_motion(expected: bool, goal: Node = null, reason: StringName = &"") -> void:
-	var w := _watch()
-	var now: float = w.game_time if w else 0.0
+	var now: float = _w.game_time if _w else 0.0
 	var want := Intent.EXPECTED if expected else Intent.NOT_EXPECTED
 	if want == Intent.EXPECTED and intent() != Intent.EXPECTED:
 		_intent_since = now

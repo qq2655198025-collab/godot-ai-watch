@@ -116,9 +116,7 @@ func tick(w: Node, delta: float, excuse: Callable) -> void:
 	var step2 := float(cfg[V04].min_m) ** 2
 	for p: AIProbe in w.probes():
 		var body := p.body
-		# 不在場：再出場時重新算。條件和 AIProbe.is_live() 一樣，寫開來省一次呼叫
-		if body == null or not body.is_physics_processing() or (p.has_active and body.get(&"active") == false) \
-				or (p.has_alive and body.get(&"alive") == false) or not body.is_inside_tree():
+		if not p.live:                             # 不在場：再出場時重新算（取樣時剛算過）
 			p.track = null
 			continue
 		var k := p.track as Track
@@ -158,7 +156,7 @@ func tick(w: Node, delta: float, excuse: Callable) -> void:
 				r = R.UNKNOWN
 			else:
 				var ask := ph_value[c]
-				if ask.x * ask.x + ask.z * ask.z <= speed2 or calm < g2:
+				if ask.x * ask.x + ask.z * ask.z <= speed2 or calm < g2 or p.motion_excuse == 1:
 					r = R.EXCUSED
 				else:
 					var a := k.anchor
@@ -168,7 +166,7 @@ func tick(w: Node, delta: float, excuse: Callable) -> void:
 				k.anchor = at
 			# 走路時每前進 min_m 才換一次 anchor，中間幾格都是 BAD：很常見，還不到要報就在這裡數完，結果和 _step 一樣
 			if r == R.BAD:
-				if k.stuck < quiet and not k.fired[2] and (not asks or String(excuse.call(p, V04)) == ""):
+				if k.stuck < quiet and not k.fired[2] and (not asks or p.motion_excuse == 0 or String(excuse.call(p, V04)) == ""):
 					k.stuck += 1
 					n[9] += 1
 				else:
@@ -288,6 +286,8 @@ func _step(w: Node, p: AIProbe, k: Track, i: int, excuse: Callable, r: int) -> v
 ## 給測試、報告看的統計
 func stats() -> Dictionary:
 	var out := {}
+	if _n.is_empty():                          # AIWatch 關著，沒有準備過
+		return out
 	for i in RULES.size():
 		var r := RULES[i]
 		out[String(r)] = {"fired": fires[r], "ok": _n[i * 4], "bad": _n[i * 4 + 1], "excused": _n[i * 4 + 2], "unknown": _n[i * 4 + 3]}
