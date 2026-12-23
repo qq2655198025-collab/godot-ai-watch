@@ -1,0 +1,65 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://examples/stuck_on_wall/stuck_on_wall.gd" id="1"]
+[ext_resource type="Script" path="res://addons/ai_watch/ai_probe.gd" id="2"]
+[ext_resource type="Script" path="res://examples/stuck_on_wall/enemy.gd" id="3"]
+
+[sub_resource type="BoxShape3D" id="wall_shape"]
+size = Vector3(0.3, 2, 4)
+
+[sub_resource type="BoxMesh" id="wall_mesh"]
+size = Vector3(0.3, 2, 4)
+
+[sub_resource type="CapsuleShape3D" id="body_shape"]
+
+[sub_resource type="CapsuleMesh" id="body_mesh"]
+
+[sub_resource type="SphereMesh" id="goal_mesh"]
+
+[node name="StuckOnWall" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.6, 0.8, 0, -0.8, 0.6, 0, 9, 7)
+current = true
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.5, 0.866, 0, -0.866, 0.5, 0, 5, 0)
+
+[node name="Wall" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="Wall"]
+shape = SubResource("wall_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Wall"]
+mesh = SubResource("wall_mesh")
+
+[node name="Enemy" type="CharacterBody3D" parent="." node_paths=PackedStringArray("goal")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 1, 0)
+motion_mode = 1
+script = ExtResource("3")
+goal = NodePath("../Goal")
+
+[node name="Shape" type="CollisionShape3D" parent="Enemy"]
+shape = SubResource("body_shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="Enemy"]
+mesh = SubResource("body_mesh")
+
+[node name="AIProbe" type="Node" parent="Enemy"]
+script = ExtResource("2")
+code = "#E1"
+watch_id = "example/enemy"
+important = true
+
+[node name="Goal" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 1, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Goal"]
+mesh = SubResource("goal_mesh")
+
+[node name="Label" type="Label" parent="."]
+offset_left = 16.0
+offset_top = 16.0
+text = "The enemy wants to reach the ball. Wait about 5 seconds."

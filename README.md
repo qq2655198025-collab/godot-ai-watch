@@ -2,7 +2,9 @@
 
 English | [繁體中文](README.zh-TW.md)
 
-An idea for a Godot 4 collaboration layer that helps people make games together with AI. It is not a new engine. It is a set of plugins, autoload scripts and small tools on top of Godot, so that the AI can see what actually happened while the game ran, and the person can see what the AI changed.
+A Godot 4 plugin that records what actually happened while a 3D game ran, so that an AI or a person can look at the facts. It is written in pure GDScript and does not modify the engine. The longer-term goal is a set of small tools that help people make games together with AI.
+
+> **Status: early, usable for recording.** The recorder was tested in one 3D game in development and installs in an empty Godot 4.7.2 project. It catches moving problems that raise no error. **So far we do not see it raising the rate at which an AI fixes bugs** (10/18 without evidence, 11/18 with). See [measured results](docs/results.md).
 
 ## I already use godot-ai. Why would I need this?
 
@@ -11,41 +13,35 @@ Tools like [godot-ai](https://pypi.org/project/godot-ai/1.0.0/) (a Godot MCP ser
 | godot-ai and similar tools | This project adds |
 | --- | --- |
 | The AI sees nodes and properties | **Probes** (AIProbe / AIWatch) that turn moving gameplay into an event timeline and an evidence file the AI can read ("frame 312: player stuck on wall") |
-| The AI can change scenes and scripts | A **record** of what changed, and (planned) a Git save point before each change so committed files can be restored |
+| The AI can change scenes and scripts | (Planned) a **record** of what changed, and a Git save point before each change so committed files can be restored |
 | The AI can run your tests | (Planned) checks after each change that **detect** when test files were edited |
 | The AI can change any value | (Planned) **detection** when a value you marked `@human` was changed |
 | Context lives in one chat | (Planned) a change report and handoff file, so the next AI or chat knows what happened |
 
 It is built **on top of godot-ai, not instead of it**. godot-ai stays the hands; this layer records and reports around it. If godot-ai already does something, this project uses it instead of rebuilding it.
 
-**The stronger the AI, the more useful this plugin gets.** The plugin records faithfully and lets the AI query the evidence and run experiments; the diagnosis is left to the AI, not hard-coded. See [premises.md](docs/premises.md) (item 10).
+**Design goal, not proven: the stronger the AI, the more useful this plugin gets.** We have no data that supports this yet. The plugin records faithfully and lets the AI query the evidence and run experiments; the diagnosis is left to the AI, not hard-coded. See [premises.md](docs/premises.md) (item 10).
 
 ### What it does and does not promise
 
-- It **records** what happened in the game and what files changed. It does not guarantee the AI's change is correct.
-- Restoring only covers **files that were committed to Git**. Things outside the project, or work that was never committed, cannot be restored.
-- Locks **detect** that a locked value was changed and flag it. They do not make it impossible for an AI to change it.
+- It **records** what happened in the game. It does not say why, and it does not guarantee the AI's change is correct.
+- (Planned) Restoring only covers **files that were committed to Git**. Things outside the project, or work that was never committed, cannot be restored.
+- (Planned) Locks **detect** that a locked value was changed and flag it. They do not make it impossible for an AI to change it.
 - **Locking a number is not locking the feel.** Feel comes from many values, the code around them, animation and frame rate together. The AI can leave your locked jump height alone and still change how the jump feels. Play it yourself after big changes.
 
 ## Example: a bug no error message caught
 
-This happened in a 3D game in development (called "Test game A" in the docs). The player character got squeezed through a wall and fell to -70 m below the map. There was no error and no warning; the game just kept running. A report for it would look like this (the format is a draft, and the frame numbers and tags are illustrative; the fall to -70 m, the empty error log and the 5/5 result are what actually happened):
+This happened in a 3D game in development (called "Test game A" in the docs). Enemies squeezed the player through a wall. There was no error and no warning; the game just kept running. The recorder had this:
 
 ```text
-Evidence: "squeezed_through_wall"   Test game A
-#P1 Player (key_object)
-  frame 402  squeezed against wall, position jumps to the other side
-  frame 403  ANOMALY: outside the walkable area
-  frame 405  ANOMALY: below map floor, falling
-  frame 470  y = -70 m
-Errors in log: none
-
-After fix: same scenario, 5 runs, 5 passed (player stays inside the walls)
+wall at z = 5.00
+#P1  frame 2913   z = 4.51   inside the room
+#P1  frame 2918   z = 5.70   outside, then falls
 ```
 
-Without a record like this, the only clue is "the player sometimes disappears".
+Without the fix, the player fell out of the map in 2 of 20 full runs; with it, 0 of 30. In a scene built to repeat the situation, it went from 10/10 to 0/20. The limits of these numbers are in [results.md](docs/results.md).
 
-> **Status: idea and draft stage.** Right now there are only design documents (in Traditional Chinese) and an **untested** GDScript draft. It is not ready to use yet.
+Without a record like this, the only clue is "the player sometimes disappears".
 
 ## Goal
 
@@ -60,33 +56,46 @@ Make it easier for everyone to develop games with AI.
 
 ## Main ideas
 
-- **AI input:** give the AI organized descriptions, an event timeline and annotated screenshots, not huge raw dumps.
+- **AI input:** give the AI an event timeline and a short summary first, with the full data behind it. Scene descriptions and annotated screenshots are planned.
 - **AI output (planned):** record what each step changed, save a Git point before it, and report what it affected.
 - **Free by default:** checks only warn and do not block (see [decisions.md](docs/decisions.md)).
 - **People own taste:** a person tunes game feel by playing. The tools can flag when a locked value changes, but only playing tells you if the feel changed.
-- **One thing at a time:** v0.1 is only the evidence recorder. See [roadmap.md](docs/roadmap.md) for what comes next and how v0.1 will be measured.
+- **One thing at a time:** v0.1 is only the evidence recorder. See [roadmap.md](docs/roadmap.md) for what is done and what is not.
 
 ## Environment
 
 - Godot 4.7.2 stable (standard build), GDScript
 - Developed on Windows
+- Only 3D (`Node3D`) objects are recorded. 2D is not supported yet.
 - Planned integrations: godot-ai, gdUnit4, GDTuner (see [sources.md](docs/sources.md))
 
 ## Quick start
 
-> Steps marked **planned** are not built yet.
+You need Godot 4.7.2 (standard build). Other versions have not been tested.
 
-1. Open a Godot 4.7 or newer project (standard build, GDScript).
-2. Copy the `addons/ai_collab/` folder from this repository into your project's `addons/` folder.
-3. In Godot, go to Project → Project Settings → Plugins and enable **Godot AI Watch**. It adds the `AIWatch` autoload.
-4. Under an object you want to watch (for example the player), add an `AIProbe` node. Give it a short tag such as `#P1`. Turn on `key_object` for important objects.
-5. Run the game. Call `AIWatch.save_evidence("test")` from your code. It writes an evidence file (JSON) to `user://ai_evidence/`. The code is an untested draft and may need fixes before it runs.
-6. **Planned:** a command-line tool that turns evidence and test results into a readable change report, and MCP tools so an AI can query the data.
+1. Open your project, or create an empty one.
+2. Download this repository. Copy `addons/ai_watch/` into your project's `addons/` folder, and `examples/` into the project's top folder.
+3. Return to Godot and let it finish importing. Then go to **Project → Project Settings → Plugins** and enable **Godot AI Watch**. It adds the `AIWatch` autoload.
+4. Open `examples/stuck_on_wall/stuck_on_wall.tscn` and press **F6**. A capsule tries to reach a ball behind a wall.
+5. After about 5 seconds, the window and the Output panel show `Evidence saved: …`. The JSON files are in `user://ai_evidence/` (**Project → Open User Data Folder**).
 
-## Documents (Traditional Chinese)
+**Read the evidence.** Give the JSON to your AI, or print a short summary (needs Python 3; the summary is in Chinese):
+
+```
+python tools/evidence.py summary path/to/evidence.json
+```
+
+**Use it in your own game.** Add an `AIProbe` node under the object you want to watch, set its `code` (for example `#P1`), and turn on `important` for the player or a boss. Then see [addons/ai_watch](addons/ai_watch/README.md) for the calls your game needs to make. Some rules do nothing until the game provides that information.
+
+The plugin is written to switch itself off in release builds. This has not been tested with an exported game yet.
+
+## Documents
+
+In Traditional Chinese unless noted.
 
 | File | Contents |
 | --- | --- |
+| [docs/results.md](docs/results.md) | Measured results and their limits (English) |
 | [docs/design.md](docs/design.md) | Full design document |
 | [docs/premises.md](docs/premises.md) | Settled premises |
 | [docs/decisions.md](docs/decisions.md) | Key decisions and reasons |
@@ -95,7 +104,7 @@ Make it easier for everyone to develop games with AI.
 | [docs/risks-and-pitfalls.md](docs/risks-and-pitfalls.md) | Verified pitfalls and fixes |
 | [docs/sources.md](docs/sources.md) | References (links only) |
 | [docs/good-first-issues.md](docs/good-first-issues.md) | Good first tasks for contributors |
-| [addons/ai_collab/](addons/ai_collab/) | AIProbe and AIWatch draft code (untested) |
+| [addons/ai_watch/](addons/ai_watch/) | The plugin: API, rules, settings (English and Chinese) |
 
 ## Contributing
 
