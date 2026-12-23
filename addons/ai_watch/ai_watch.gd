@@ -29,6 +29,7 @@ const PRIORITY_LAST := 1 << 30
 const MAX_ENTITIES := 4096             ## entity_table 最多留幾筆
 const MAX_ANOMALIES := 256
 const EVENT_CAP := 128
+const LOOK_PER_TICK := 8                      ## 一格最多看幾個物件的周圍
 const SCHEMA_VERSION := "0.3"                 ## 0.3 只加欄位：run.scope、violations.around、tracks 的 first_seen／last_placed
 const DIGEST_ALGO := "md5-64/v1: i64 tick, i64 hash(persistent_id 排序), 依 persistent_id 排序的 (位置 f32x3, 速度 f32x3)；取 MD5 前 8 位元組"
 const MOTION_EVERY := 6                ## 每幾格檢查一次「應該在動卻沒動」
@@ -80,6 +81,7 @@ var _viol_seq := 0
 var _pending: Array = []               ## 等事後收集完才寫的證據 {reason, code, due, trigger}
 var _normal_every := 4
 var _look: Array = []                  ## 這一格取樣之後要看一次周圍的：[探針, 要填的 Dictionary]
+var _skip: Array[RID] = []
 var _engine_tick := -1                 ## 上次取樣時引擎的物理格數（判斷這一格取樣過了沒）
 
 
@@ -128,6 +130,10 @@ func _ready() -> void:
 		set_process(false)
 		set_process_input(false)
 		return
+	_ready_rules()
+
+
+func _ready_rules() -> void:
 	if config.rules_script != "" and ResourceLoader.exists(config.rules_script):
 		var s: GDScript = load(config.rules_script)
 		_rules = s.new()
@@ -625,10 +631,22 @@ func note_placed(p: AIProbe, reason: StringName) -> void:
 
 ## 只在三種時候看：第一次記錄到、被直接搬動、要寫證據的違規。平常每格不做。只查詢，不改物理。
 func _look_around() -> void:
-	for it: Array in _look:
+	var now := _look.slice(0, LOOK_PER_TICK)       # 一次出場很多個就分幾格看，不要卡住一格；結果裡的 f 是實際看的那一格
+	_look = _look.slice(LOOK_PER_TICK)
+	_skip = _watched_bodies()
+	for it: Array in now:
 		if is_instance_valid(it[0]):
 			(it[1] as Dictionary).merge(around(it[0]), true)
-	_look.clear()
+	_skip = []
+
+
+## 被觀測的物件自己：看周圍的時候不算
+func _watched_bodies() -> Array[RID]:
+	var out: Array[RID] = []
+	for o in _probes:
+		if o.body is CollisionObject3D or o.body is CollisionObject2D:
+			out.append(o.body.call(&"get_rid"))
+	return out
 
 
 ## 這一刻物件在哪、六個方向多遠有碰撞體、和重要物件之間隔著什麼。只有事實：
@@ -646,11 +664,7 @@ func around(p: AIProbe) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.new()
 	q.collision_mask = config.surround_mask
 	q.hit_from_inside = true
-	var skip: Array[RID] = []
-	for o in _probes:
-		if o.node3d is CollisionObject3D:
-			skip.append((o.node3d as CollisionObject3D).get_rid())
-	q.exclude = skip
+	q.exclude = _skip if not _skip.is_empty() else _watched_bodies()
 	var space := t.get_world_3d().direct_space_state
 	var up := Vector3.UP * config.surround_height
 	q.from = t.global_position + up
@@ -692,14 +706,11 @@ func _around_2d(p: AIProbe) -> Dictionary:
 	var q := PhysicsRayQueryParameters2D.new()
 	q.collision_mask = config.surround_mask
 	q.hit_from_inside = true
-	var skip: Array[RID] = []
 	var others: Array = []
 	for o in _probes:
-		if o.body is CollisionObject2D:
-			skip.append((o.body as CollisionObject2D).get_rid())
 		if o != p and o.important and o.flat and o.body.is_inside_tree() and (o.body as Node2D).get_world_2d() == t.get_world_2d():
 			others.append(o)
-	q.exclude = skip
+	q.exclude = _skip if not _skip.is_empty() else _watched_bodies()
 	q.from = here
 	var space := t.get_world_2d().direct_space_state
 	for d: Array in [["+x", Vector2.RIGHT], ["-x", Vector2.LEFT], ["+y", Vector2.DOWN], ["-y", Vector2.UP]]:
@@ -794,7 +805,7 @@ func report(code: String, rule: StringName, msg: String, data := {}) -> Dictiona
 		_cooldown[key] = game_time + config.evidence_cooldown
 		var who := probe(code)
 		if who:
-			_look.append([who, e.around])
+			_look.push_front([who, e.around])      # 違規的先看
 		_pending.append({"reason": String(rule), "code": code, "due": game_time + config.post_capture_seconds, "trigger": e})
 	return e
 
@@ -814,6 +825,8 @@ func _write_due(all: bool) -> void:
 
 ## 程式結束前呼叫（關視窗會自己呼叫；用 get_tree().quit() 結束的要自己呼叫）：還在事後收集的證據立刻寫出
 func flush() -> void:
+	while not _look.is_empty():
+		_look_around()
 	if enabled:
 		_write_due(true)
 		capsule.flush()
