@@ -19,3 +19,31 @@ func _enable_plugin() -> void:
 
 func _disable_plugin() -> void:
 	remove_autoload_singleton(AUTOLOAD)
+
+
+# ---------------------------------------------------------------- 檔案在編輯器外面被退回時重新載入
+
+const RELOAD := "res://.godot/ai_reload.json"          ## 退回工具寫這個檔：{"scenes": ["res://…"]}
+
+
+func _enter_tree() -> void:
+	var t := Timer.new()
+	t.wait_time = 1.0
+	t.autostart = true
+	t.timeout.connect(_reload_if_asked)
+	add_child(t)
+
+
+func _reload_if_asked() -> void:
+	var fs := EditorInterface.get_resource_filesystem()
+	if not FileAccess.file_exists(RELOAD) or fs.is_scanning():
+		return
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(RELOAD))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(RELOAD))
+	fs.scan()
+	if d is Dictionary:
+		var open := EditorInterface.get_open_scenes()
+		for s: String in (d as Dictionary).get("scenes", []):
+			if s in open and FileAccess.file_exists(s):
+				EditorInterface.reload_scene_from_path(s)   # 不重載的話，編輯器一存檔就把退回的結果蓋掉
+	print("AIWatch：檔案被退回，已重新掃描")
