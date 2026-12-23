@@ -112,4 +112,6 @@ Bug reports and ideas are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Issue
 
 ## License
 
-[Apache License 2.0](LICENSE). Third-party tools mentioned here (godot-ai, gdUnit4, GDTuner and others) are only linked, not included, and keep their own licenses.
+[Mozilla Public License 2.0](LICENSE), starting with this version; commit `f2794f4` and earlier remain under Apache-2.0. In short: you can use it in any game, including one you sell, but if you change these files and distribute them, you must share the source of those files. The license text is what counts.
+
+Third-party tools mentioned here (godot-ai, gdUnit4, GDTuner and others) are only linked, not included, and keep their own licenses.

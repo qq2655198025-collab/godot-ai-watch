@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 class_name AIWatchConfig
 extends Resource
 ## AIWatch 的設定（通用，不含任何遊戲專屬的門檻）。專案用的值在 res://ai_watch_config.tres（要自己建；沒有就用這裡的預設值）。

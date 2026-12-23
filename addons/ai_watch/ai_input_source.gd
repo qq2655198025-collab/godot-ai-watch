@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 class_name AIInputSource
 extends RefCounted
 ## 控制器的輸入來源。控制器每個物理 tick 呼叫一次 next()，只用回傳的 InputFrame，不自己讀鍵盤滑鼠。

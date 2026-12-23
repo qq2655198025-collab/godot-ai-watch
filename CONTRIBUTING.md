@@ -38,8 +38,11 @@ Open an issue that starts with `[Idea]` and explain:
 
 ## License / 授權
 
-By sending a contribution, you agree that it is licensed under the [Apache License 2.0](LICENSE), the same as this project.
-送出貢獻即表示你同意它採用跟本專案相同的 [Apache License 2.0](LICENSE) 授權。
+By sending a contribution, you agree that it is licensed under the [Mozilla Public License 2.0](LICENSE), the same as this project.
+送出貢獻即表示你同意它採用跟本專案相同的 [Mozilla Public License 2.0](LICENSE) 授權。
 
 If you add code from another project, keep its original license file and credit, and check that its license allows this.
 如果放進別的專案的程式，請保留它原本的授權檔和署名，並確認它的授權允許這樣做。
+
+New `.gd` and `.py` files need the same MPL-2.0 header as the existing ones.
+新的 `.gd`、`.py` 檔開頭要加上跟現有檔案相同的 MPL-2.0 檔頭。

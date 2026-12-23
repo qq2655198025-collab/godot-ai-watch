@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 class_name AIInputFrame
 extends RefCounted
 ## 控制器在一個物理 tick 裡「實際用到」的輸入。錄製存這個、重播直接把這個交給控制器。

@@ -106,4 +106,6 @@ python tools/evidence.py summary 證據檔.json
 
 ## 授權
 
-[Apache License 2.0](LICENSE)。文件裡提到的第三方工具（godot-ai、gdUnit4、GDTuner 等）只放連結、沒有放進倉庫，各自保有原本的授權。
+這一版起採用 [Mozilla Public License 2.0](LICENSE)；`f2794f4` 和更早的版本仍是 Apache-2.0。簡單說：可以用在任何遊戲，也可以拿去賣；但改了這些檔案又發布出去，就要公開那些檔案的原始碼。以授權全文為準。
+
+文件裡提到的第三方工具（godot-ai、gdUnit4、GDTuner 等）只放連結、沒有放進倉庫，各自保有原本的授權。

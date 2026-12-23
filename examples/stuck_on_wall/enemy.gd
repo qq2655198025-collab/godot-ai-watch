@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 extends CharacterBody3D
 ## Walks straight to the goal and does not know about walls. That is the bug this example records.
 ## 直直走向目標，不知道有牆。這就是範例要記錄的 bug。

@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 class_name AICapsule
 extends Node
 ## 失敗封存包、逐格軌跡（AIWatch 的子節點；正式版不會動）。

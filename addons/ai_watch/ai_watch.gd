@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 extends Node
 ## AIWatch：AI 觀測器的集中收集器（自動載入，名字 AIWatch）。
 ## - 所有遊戲邏輯跑完之後才集中取樣（process_physics_priority 設得很大；被觀測的節點優先度比它高會警告）。

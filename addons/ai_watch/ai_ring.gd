@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 class_name AIRing
 extends RefCounted
 ## 最近 cap 個物理 tick 的環形緩衝：全部預先配好，每格寫入不配置記憶體。

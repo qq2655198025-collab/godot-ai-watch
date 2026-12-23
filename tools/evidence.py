@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 """證據檔（格式 v0.2）的工具。
 
   python tools/evidence.py summary 證據.json          # 文字摘要（約 1,200 tokens），也寫成 證據.summary.md

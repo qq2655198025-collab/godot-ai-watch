@@ -1,5 +1,11 @@
 Godot AI Watch
 Copyright 2026 The ai-collab-engine contributors
 
-This project is licensed under the Apache License, Version 2.0 (see LICENSE).
-本專案採用 Apache License 2.0 授權（見 LICENSE）。
+This project, including files that carry no notice of their own, is subject to
+the terms of the Mozilla Public License, v. 2.0 (see LICENSE). If a copy of the
+MPL was not distributed with it, You can obtain one at
+https://mozilla.org/MPL/2.0/.
+本專案（包含沒有另外標示的檔案）採用 Mozilla Public License 2.0 授權（見 LICENSE）。
+
+Commit f2794f4 and earlier versions remain under the Apache License, Version 2.0.
+f2794f4 和更早的版本仍是 Apache License 2.0。

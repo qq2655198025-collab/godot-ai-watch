@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 class_name AIContracts
 extends RefCounted
 ## 四條通用契約：只判斷「有沒有違反宣告過的事」，不推原因。AIWatch 每個物理格在取樣之後呼叫 tick()。

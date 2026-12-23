@@ -1,3 +1,9 @@
+# Copyright 2026 The ai-collab-engine contributors
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 extends Node3D
 ## Smallest example: the enemy wants to reach the goal, but a wall is in the way.
 ## Godot reports no error. AIWatch notices and writes evidence files after about 5 seconds.
