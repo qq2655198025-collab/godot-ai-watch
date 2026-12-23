@@ -96,6 +96,12 @@
 python tools/evidence.py summary 證據檔.json
 ```
 
+也可以變成一個 HTML，用俯視圖和時間軸看（單檔、不連網）：
+
+```
+python tools/replay_view.py 證據檔.json
+```
+
 **用在自己的遊戲：** 在要觀察的物件底下加 `AIProbe` 節點，設定 `code`（例如 `#P1`），主角或頭目勾選 `important`。遊戲要呼叫哪些函式見 [addons/ai_watch](addons/ai_watch/README.md)；有些規則要遊戲提供資訊才會檢查。
 
 外掛設計成在正式版（release）裡自動停用，還沒用匯出的遊戲實測過。

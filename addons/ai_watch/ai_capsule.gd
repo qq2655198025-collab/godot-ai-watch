@@ -34,6 +34,7 @@ var _initial := {}
 var _hit := {}                                 ## 目標違規
 var _done := false
 var _trace := PackedStringArray()
+var _traced := {}                              ## 軌跡裡已經寫過短碼的永久 ID
 
 
 func _ready() -> void:
@@ -62,6 +63,7 @@ func on_start() -> void:
 	_hit = {}
 	_done = false
 	_trace.clear()
+	_traced.clear()
 
 
 func _on_anomaly(v: Dictionary) -> void:
@@ -86,9 +88,13 @@ func _physics_process(_delta: float) -> void:
 func _trace_tick() -> void:
 	var sim := {}
 	var vis := {}
+	var codes := {}                                # 第一次出現的物件：永久 ID → 短碼
 	for p: AIProbe in _watch.probes():
 		if not is_instance_valid(p):
 			continue
+		if not _traced.has(p.entity):
+			_traced[p.entity] = true
+			codes[_watch.persistent_id(p)] = p.code
 		if p.flat and p.body.is_inside_tree():
 			var at2 := (p.body as Node2D).global_position
 			var v2: Variant = p.body.get(&"velocity")
@@ -103,8 +109,11 @@ func _trace_tick() -> void:
 		sim[id] = [at.x, at.y, at.z] + ([v.x, v.y, v.z] if v is Vector3 else [])
 		if p.important:
 			vis[id] = [p.drawn_at.x, p.drawn_at.y, p.drawn_at.z]
-	_trace.append(JSON.stringify({"tick": _watch.frame, "phase": "GAMEPLAY_TICK_END", "render_frame": Engine.get_process_frames(),
-		"digest": hex64(_watch.digests[-1]), "simulation": sim, "visual": vis}, "", false, true))
+	var row := {"tick": _watch.frame, "phase": "GAMEPLAY_TICK_END", "render_frame": Engine.get_process_frames(),
+		"digest": hex64(_watch.digests[-1]), "simulation": sim, "visual": vis}
+	if not codes.is_empty():
+		row["codes"] = codes
+	_trace.append(JSON.stringify(row, "", false, true))
 
 
 static func hex64(v: int) -> String:

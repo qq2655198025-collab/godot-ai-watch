@@ -85,6 +85,12 @@ You need Godot 4.7.2 (standard build). Other versions have not been tested.
 python tools/evidence.py summary path/to/evidence.json
 ```
 
+Or turn it into one HTML page with a top-down map and a timeline (single file, no network; the page is in Chinese):
+
+```
+python tools/replay_view.py path/to/evidence.json
+```
+
 **Use it in your own game.** Add an `AIProbe` node under the object you want to watch, set its `code` (for example `#P1`), and turn on `important` for the player or a boss. Then see [addons/ai_watch](addons/ai_watch/README.md) for the calls your game needs to make. Some rules do nothing until the game provides that information.
 
 The plugin is written to switch itself off in release builds. This has not been tested with an exported game yet.
