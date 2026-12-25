@@ -4,7 +4,7 @@ English | [繁體中文](README.zh-TW.md)
 
 A Godot 4 plugin that records what actually happened while a game ran, so that an AI or a person can look at the facts. It is written in pure GDScript and does not modify the engine. The longer-term goal is a set of small tools that help people make games together with AI.
 
-> **Status: early, usable for recording.** The recorder was tested in one 3D game in development and installs in an empty Godot 4.7.2 project. It catches moving problems that raise no error. **So far we do not see it raising the rate at which an AI fixes bugs** (10/18 without evidence, 11/18 with). See [measured results](docs/results.md).
+> **Status: early, usable for recording.** The recorder was tested in two games in development and installs in an empty Godot 4.7.2 project. It catches moving problems that raise no error. **So far we do not see it raising the rate at which an AI fixes bugs** (blind tests on real bugs: 16/30 without evidence, 15/30 with). See [measured results](docs/results.md).
 
 ## I already use godot-ai. Why would I need this?
 

@@ -1,13 +1,14 @@
-# Measured results (2026-12-23)
+# Measured results (updated 2026-12-25)
 
 English | [繁體中文](results.zh-TW.md)
 
-This page only contains things that were measured. The data comes from one 3D game in development ("Test game A", not public) and one small test arena. The game code, full logs and benchmark cases are not in this repository, so outsiders **cannot rerun** most of these numbers yet. The exception is the overhead test: [tests/overhead.tscn](../tests/overhead.tscn).
+This page only contains things that were measured. The data in sections 1 to 4 comes from one 3D game in development ("Test game A", not public) and one small test arena. Section 5 comes from another game in development, a tower defense game ("Test game B"). The game code, full logs and benchmark cases are not in this repository, so outsiders **cannot rerun** most of these numbers yet. The exception is the overhead test: [tests/overhead.tscn](../tests/overhead.tscn).
 
 ## Conclusions
 
 - **What holds up: catching moving problems that raise no error, and leaving a record you can query.** Some of them can also be reproduced frame by frame.
-- **We do not see evidence files raising the AI's fix rate.** Blind test on real bugs: 10/18 without evidence, 11/18 with evidence.
+- **We do not see evidence files raising the AI's fix rate.** Blind tests on real bugs: 16/30 without evidence, 15/30 with evidence.
+- **After a trial, the second game did not install the plugin.** It took only two ideas, fixed seeds and a stuck check (see section 5).
 - The number of runs is small. These results cannot rank models, and they do not prove that evidence is useless.
 
 ## 1. Replay consistency
@@ -96,7 +97,13 @@ By bug (6 runs per group):
 | Released enemies stay in their pens | 2/6 | 4/6 |
 | Ally spawns outside a wall | 4/6 | 1/6 |
 
-### The scoring changed twice along the way
+### Round three: real bugs, 24 runs (24 December 2026)
+
+Claude Haiku 5.5, 12 runs per group. Fixed 6/12 without evidence and 4/12 with evidence. A second stage had been planned, but it was not run after this result.
+
+**Rounds two and three together: 16/30 without evidence, 15/30 with evidence. We see no difference.**
+
+### The round two scoring changed twice along the way
 
 Both changes were made after seeing results. All affected answers were scored again:
 
@@ -119,7 +126,45 @@ Both changes were made after seeing results. All affected answers were scored ag
 
 ### Limits
 
-- Each cell has only 2 runs. A difference of one or two answers can easily be luck.
+- The number of runs is small. A difference of one or two answers can easily be luck.
 - Only two models were tried, both from the same company.
 - All real bugs come from one game, and the same people made the cases, the scoring and the plugin.
 - The game developer chooses which fields are recorded, and that choice can affect the result.
+
+## 5. A second game: Test game B (24–25 December 2026)
+
+Test game B is a tower defense game that has been in development for a long time. It already had 3,125 automated tests and test bots that play by themselves. The plugin was tried on a copy; the real project was not touched. All numbers were measured on one computer, headless.
+
+### What helped
+
+- **It found a problem the existing tests had missed.** After coming ashore, a boss got stuck between two plants for about 20 seconds, neither attacking the plants nor getting free. The existing bots reported 0 problems, because they did not check for "wants to move but cannot".
+- **A run can be reproduced frame by frame.** In 12 full games, every frame matched on replay, with up to 77 enemies at the same time. At first they did not match: bullets start from the position of the plant model, the model sways to the music, and the music follows real time. Using game time during replay fixed it.
+- **A fix can be compared on the same seeds.** This comes from fixed seeds and automated runs, not only from the plugin's records.
+
+| Runs where the boss got stuck | Before | After | Cost |
+| --- | --- | --- | --- |
+| Copy, 20 seeds | 5/20 | 0/20 | the 5 runs that used to get stuck end with 1–4 fewer plants |
+| Newer version, using the game's own check, 20 runs | 6/20 | 0/20 | 5 of the runs have 1–5 fewer plants at the end of night 6 |
+
+### What did not work well
+
+- **False alarms.** Enemies queuing in front of their target were often reported as "jittering in place".
+- **Connecting it takes work.** Installed as is, it could not see the enemies, so an extra adapter was needed. The full setup changes 18 script files, about 66 lines.
+- **Recording gets slower with many enemies:**
+
+| Most enemies at once | Plugin off | Recording |
+| --- | --- | --- |
+| 6 | 3.61 ms per frame | 3.82 ms per frame |
+| 77 | 6.01 ms per frame | 7.83 ms per frame (about 30% more) |
+
+### In the end, the plugin was not installed
+
+The game took only two ideas, **fixed seeds** and **a stuck check**, and built them into its own test bots. Fixed seeds needed changes in 6 files, a dozen or so lines. Recent work on this game is mostly visuals, interface and sound, which the plugin does not help with, so changing 18 files was not worth it.
+
+Later, its own check found another problem: one kind of enemy ran straight at its target and kept pushing against a cliff. After the fix, in the same 7 runs, cases of not moving for more than 2 seconds went from 24 to 1. That is a result of the idea, not of the plugin.
+
+**So if a project already has many tests, try "fixed seeds plus a stuck check" first. You may not need the whole plugin.**
+
+### Not tested yet
+
+Smoothness in a window, phones, large terrain, anything after night 7, and recordings of real players. Also, the first re-import after installing the plugin crashed once on exit. Later tries were fine, and the cause was not found.
